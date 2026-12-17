@@ -18,6 +18,22 @@ through SteamVR, Quest Link / Air Link or any other OpenXR runtime, and you're i
 VR. With no headset they start in a mouse-and-keyboard mode instead, which is
 handy for trying things out (and is what the automated tests use).
 
+### Steam Frame
+
+There are two Steam Frame builds, both running on the headset itself (no PC
+needed), with the Frame's controllers mapped:
+
+- **Steam Frame Linux ARM64** (`quest-suwayomi-steamframe-linux`): a native
+  build, the way Valve recommends. Turn on Developer Mode on the Frame and copy
+  it over with the SteamOS Devkit Client (or over SSH), then run
+  `QuestSuwayomi.arm64`.
+- **Steam Frame APK** (`quest-suwayomi-steamframe-apk`): the Android build with
+  the standard Khronos OpenXR loader in place of Meta's, for the Frame's
+  Android support. Sideload it over ADB in Developer Mode.
+
+You can also stream the Windows build to the Frame from a PC through SteamVR,
+like any PC VR app.
+
 ## First run
 
 1. Put the headset on: a **Connect to Suwayomi** panel appears.

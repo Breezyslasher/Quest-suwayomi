@@ -1,6 +1,8 @@
 name: Build
 
-# Test builds for Quest (APK), Windows and Linux from the one Godot project,
+# Test builds for Quest (APK), Windows and Linux (PC VR) and Steam Frame
+# (native Linux ARM64, and an APK with the standard Khronos OpenXR loader)
+# from the one Godot project,
 # plus the data-layer tests against a mock Suwayomi server.
 #
 # Pushing a tag like `v0.1.0` also publishes a draft GitHub Release with the
@@ -24,7 +26,7 @@ env:
 jobs:
   # ---------------------------------------------------------------------------
   desktop:
-    name: Tests + desktop builds (Linux, Windows)
+    name: Tests + desktop builds (Linux, Windows, Steam Frame)
     runs-on: ubuntu-22.04
     steps:
       - uses: actions/checkout@v4
@@ -89,6 +91,20 @@ jobs:
         run: |
           mkdir -p build/windows
           godot --headless --path . --export-debug "Windows" "$PWD/build/windows/QuestSuwayomi.exe"
+
+      - name: Export Steam Frame (Linux ARM64)
+        run: |
+          mkdir -p build/steamframe-linux
+          godot --headless --path . --export-debug "Steam Frame Linux ARM64" "$PWD/build/steamframe-linux/QuestSuwayomi.arm64"
+          chmod +x build/steamframe-linux/QuestSuwayomi.arm64
+          ls -lah build/steamframe-linux/
+
+      - name: Upload Steam Frame Linux build
+        uses: actions/upload-artifact@v4
+        with:
+          name: quest-suwayomi-steamframe-linux
+          path: build/steamframe-linux/
+          if-no-files-found: error
 
       - name: Upload Linux build
         uses: actions/upload-artifact@v4
@@ -226,6 +242,21 @@ jobs:
             --export-debug "Android Quest" "$PWD/build/android/QuestSuwayomi.apk"
           ls -lah build/android/
 
+      - name: Export Steam Frame APK (Khronos loader)
+        run: |
+          set -euo pipefail
+          mkdir -p build/steamframe-android
+          godot --headless --path . \
+            --export-debug "Android Steam Frame" "$PWD/build/steamframe-android/QuestSuwayomi-SteamFrame.apk"
+          ls -lah build/steamframe-android/
+
+      - name: Upload Steam Frame APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: quest-suwayomi-steamframe-apk
+          path: build/steamframe-android/*.apk
+          if-no-files-found: error
+
       - name: Upload Quest APK
         uses: actions/upload-artifact@v4
         with:
@@ -253,6 +284,8 @@ jobs:
           ( cd artifacts/quest-suwayomi-linux   && zip -r ../../release/Quest-Suwayomi-linux.zip . )
           ( cd artifacts/quest-suwayomi-windows && zip -r ../../release/Quest-Suwayomi-windows.zip . )
           cp artifacts/quest-suwayomi-quest/*.apk release/Quest-Suwayomi-quest.apk
+          ( cd artifacts/quest-suwayomi-steamframe-linux && zip -r ../../release/Quest-Suwayomi-steamframe-linux-arm64.zip . )
+          cp artifacts/quest-suwayomi-steamframe-apk/*.apk release/Quest-Suwayomi-steamframe.apk
 
       - uses: softprops/action-gh-release@v2
         with:
