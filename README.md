@@ -71,6 +71,10 @@ To leave, use the stand by the door ("Back to my library", "Other stores") or "M
 
 Opening a series whose chapters the server hasn't fetched yet (one you just bought, for example) asks the server to fetch its chapter list first.
 
+## The room
+
+The furniture (reading chair, footstool, side table, oil lamp, chandelier, painting, plants) uses CC0 models from Poly Haven. The floor, walls, ceiling, panelling and bookcases use Poly Haven PBR textures (colour, normal and roughness maps at 1k), compressed for the headset. The bookcases are built in code so they can fit any number of books. They have a plinth, a stepped cornice, a face frame and shelf aprons, and each bookcase is merged into a couple of meshes to keep draw calls low on the Quest. See `assets/CREDITS.md`; `tools/fetch_assets.py` downloads the files again.
+
 ## Spine styles
 
 Spines are drawn from each book's cover, with no extra images. Switch between the two styles on the wrist menu ("Spines: …"):

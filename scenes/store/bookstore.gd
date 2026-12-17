@@ -329,10 +329,10 @@ func _note(text: String) -> void:
 func _build_room() -> void:
 	var w := ROOM_W
 	var d := ROOM_D
-	var floor_mat := Mats.wood(Color(0.62, 0.48, 0.32), Vector3(5, 5, 5))
+	var floor_mat := Mats.pbr("herringbone_parquet", 1.6, Color(1.15, 1.05, 0.95))
 	Mats.box(self, Vector3(w, 0.1, d), Vector3(0, -0.05, 0), floor_mat)
 	Mats.collider(self, Vector3(w, 0.1, d), Vector3(0, -0.05, 0), 1)
-	var wall := Mats.lit(Color(0.86, 0.83, 0.74), 0.95)
+	var wall := Mats.pbr("beige_wall_001", 2.0, Color(1.22, 1.2, 1.1), 0.4)
 	var trim := Mats.lit(Color(0.16, 0.32, 0.27), 0.7)
 	for spec in [
 		[Vector3(w, WALL_H, 0.1), Vector3(0, WALL_H / 2.0, -d / 2.0 - 0.05)],
@@ -352,7 +352,7 @@ func _build_room() -> void:
 		else:
 			low.z += 0.02
 		Mats.box(self, low, lp, trim)
-	Mats.box(self, Vector3(w, 0.1, d), Vector3(0, WALL_H + 0.05, 0), Mats.lit(Color(0.92, 0.9, 0.85), 1.0))
+	Mats.box(self, Vector3(w, 0.1, d), Vector3(0, WALL_H + 0.05, 0), Mats.lit(Color(0.94, 0.93, 0.9), 1.0))
 	var panel_glow := Mats.glow(Color(1.0, 0.95, 0.85), 1.8)
 	for lx in [-w / 4.0, w / 4.0]:
 		for lz in [-d / 4.0, d / 4.0]:
@@ -366,18 +366,8 @@ func _build_room() -> void:
 			add_child(light)
 	# A rug, and plants in the corners.
 	Mats.box(self, Vector3(3.6, 0.01, 2.6), Vector3(0, 0.005, 0.6), Mats.lit(Color(0.2, 0.33, 0.3), 1.0))
-	var pot := Mats.lit(Color(0.62, 0.35, 0.22), 0.8)
-	var leaves := Mats.lit(Color(0.2, 0.45, 0.22), 0.9)
 	for c in [Vector3(-w / 2.0 + 0.45, 0, -d / 2.0 + 0.45), Vector3(w / 2.0 - 0.45, 0, -d / 2.0 + 0.45), Vector3(-w / 2.0 + 0.45, 0, d / 2.0 - 0.45)]:
-		Mats.box(self, Vector3(0.36, 0.42, 0.36), c + Vector3(0, 0.21, 0), pot)
-		var bush := MeshInstance3D.new()
-		var sphere := SphereMesh.new()
-		sphere.radius = 0.38
-		sphere.height = 0.9
-		bush.mesh = sphere
-		bush.material_override = leaves
-		bush.position = c + Vector3(0, 0.82, 0)
-		add_child(bush)
+		Mats.model(self, "potted_plant_04", c, c.x + c.z, 3.0)
 	# The entrance: glass doors in the front wall.
 	var frame := Mats.lit(Color(0.16, 0.32, 0.27), 0.5)
 	Mats.box(self, Vector3(1.9, 2.3, 0.06), Vector3(0, 1.15, d / 2.0 - 0.02), frame)
@@ -406,7 +396,7 @@ func _make_shelf(kind: String, slots: Array, restock_parent: Node3D, restock_pos
 func _build_wall() -> void:
 	var z := -ROOM_D / 2.0
 	var width := WALL_COLS * WALL_PITCH + 0.16
-	var wood := Mats.wood(Color(0.45, 0.3, 0.18), Vector3(3, 3, 3))
+	var wood := Mats.pbr("walnut_veneer", 1.0)
 	Mats.box(self, Vector3(width, 1.5, 0.03), Vector3(0, 1.33, z + 0.015), Mats.lit(Color(0.2, 0.36, 0.3), 0.8))
 	for ly in LEDGES:
 		Mats.box(self, Vector3(width, 0.025, 0.1), Vector3(0, ly - 0.0125, z + 0.05), wood)
@@ -437,7 +427,7 @@ func _build_table() -> void:
 	table.position = TABLE_POS
 	add_child(table)
 	var size := Vector2(TABLE_COLS * 0.165 + 0.16, TABLE_ROWS * 0.22 + 0.2)
-	var wood := Mats.wood(Color(0.4, 0.26, 0.15), Vector3(3, 3, 3))
+	var wood := Mats.pbr("walnut_veneer", 1.0)
 	Mats.box(table, Vector3(size.x, 0.05, size.y), Vector3(0, TABLE_TOP - 0.025, 0), wood)
 	Mats.collider(table, Vector3(size.x, 0.05, size.y), Vector3(0, TABLE_TOP - 0.025, 0), 1)
 	for sx in [-1, 1]:
@@ -471,7 +461,7 @@ func _build_counter() -> void:
 	_counter.name = "Register"
 	_counter.position = COUNTER_POS
 	add_child(_counter)
-	var wood := Mats.wood(Color(0.36, 0.22, 0.12), Vector3(3, 3, 3))
+	var wood := Mats.pbr("walnut_veneer", 1.0)
 	Mats.box(_counter, Vector3(0.7, COUNTER_TOP, 2.0), Vector3(0, COUNTER_TOP / 2.0, 0), wood)
 	Mats.box(_counter, Vector3(0.76, 0.04, 2.06), Vector3(0, COUNTER_TOP + 0.02, 0), Mats.lit(Color(0.16, 0.32, 0.27), 0.5))
 	Mats.collider(_counter, Vector3(0.76, COUNTER_TOP + 0.04, 2.06), Vector3(0, (COUNTER_TOP + 0.04) / 2.0, 0), 1)

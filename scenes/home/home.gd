@@ -8,6 +8,8 @@ extends Node3D
 const WALL_H := 3.0
 const MIN_SIZE := 6.5
 const GAP := 0.25
+## Bookcases stand this far off the wall, clear of the panelling.
+const WALL_INSET := 0.055
 
 var size := MIN_SIZE
 var books_root: Node3D
@@ -15,7 +17,6 @@ var cases: Array = []
 var _env: WorldEnvironment
 var _ceiling_lights: Array = []
 var _lamp: OmniLight3D
-var _lamp_shade_mat: StandardMaterial3D
 var _window_mat: StandardMaterial3D
 var _static: Node3D
 ## Bumped on every build, so a slower earlier build stops adding books.
@@ -109,42 +110,87 @@ func build(shelves: Array) -> void:
 
 func _build_shell() -> void:
 	var s := size
-	var floor_mat := Mats.wood(Color(0.42, 0.28, 0.17), Vector3(6, 6, 6))
-	Mats.box(_static, Vector3(s, 0.1, s), Vector3(0, -0.05, 0), floor_mat)
+	var h := s / 2.0
+	var slabs := Slabs.new()
+	var wood := Bookcase.wood_material()
+	var floor_mat := Mats.pbr("herringbone_parquet", 1.6, Color(1.0, 0.9, 0.8))
+	var wall := Mats.pbr("beige_wall_001", 2.0, Color(1.08, 0.97, 0.84), 0.6)
+	var ceiling := Mats.pbr("painted_plaster_wall", 2.5, Color(0.95, 0.88, 0.8), 0.5)
+	slabs.add(floor_mat, Vector3(s, 0.1, s), Vector3(0, -0.05, 0))
 	Mats.collider(_static, Vector3(s, 0.1, s), Vector3(0, -0.05, 0), 1)
-	var wall := Mats.lit(Color(0.55, 0.47, 0.38), 0.95)
-	var panel := Mats.wood(Color(0.27, 0.16, 0.1), Vector3(3, 3, 3))
+	# Each wall: [length, centre, which way into the room, turned].
 	var walls := [
-		[Vector3(s, WALL_H, 0.1), Vector3(0, WALL_H / 2.0, -s / 2.0 - 0.05)],
-		[Vector3(s, WALL_H, 0.1), Vector3(0, WALL_H / 2.0, s / 2.0 + 0.05)],
-		[Vector3(0.1, WALL_H, s), Vector3(-s / 2.0 - 0.05, WALL_H / 2.0, 0)],
-		[Vector3(0.1, WALL_H, s), Vector3(s / 2.0 + 0.05, WALL_H / 2.0, 0)],
+		[s, Vector3(0, 0, -h), Vector3(0, 0, 1), Basis.IDENTITY],
+		[s, Vector3(0, 0, h), Vector3(0, 0, -1), Basis.IDENTITY],
+		[s, Vector3(-h, 0, 0), Vector3(1, 0, 0), Basis(Vector3.UP, PI / 2.0)],
+		[s, Vector3(h, 0, 0), Vector3(-1, 0, 0), Basis(Vector3.UP, PI / 2.0)],
 	]
 	for w in walls:
-		Mats.box(_static, w[0], w[1], wall)
-		Mats.collider(_static, w[0], w[1], 1)
-		# Wood wainscot along the lower wall.
-		var low: Vector3 = w[0]
-		low.y = 0.95
-		if low.x < 0.2:
-			low.x += 0.03
-		else:
-			low.z += 0.03
-		var lp: Vector3 = w[1]
-		lp.y = 0.475
-		Mats.box(_static, low, lp, panel)
+		var length: float = w[0]
+		var at: Vector3 = w[1]
+		var into: Vector3 = w[2]
+		var turn: Basis = w[3]
+		slabs.add(wall, Vector3(length, WALL_H, 0.1), at - into * 0.05 + Vector3(0, WALL_H / 2.0, 0), turn)
+		var size3 := turn * Vector3(length, WALL_H, 0.1)
+		Mats.collider(_static, size3.abs(), at - into * 0.05 + Vector3(0, WALL_H / 2.0, 0), 1)
+		# Panelling along the lower wall: skirting, panels between stiles,
+		# and a rail on top.
+		slabs.add(wood, Vector3(length, 0.9, 0.02), at + into * 0.01 + Vector3(0, 0.45, 0), turn)
+		slabs.add(wood, Vector3(length, 0.14, 0.035), at + into * 0.0175 + Vector3(0, 0.07, 0), turn)
+		slabs.add(wood, Vector3(length, 0.05, 0.05), at + into * 0.025 + Vector3(0, 0.925, 0), turn)
+		slabs.add(wood, Vector3(length, 0.025, 0.03), at + into * 0.015 + Vector3(0, 0.885, 0), turn)
+		var along := turn * Vector3(1, 0, 0)
+		var n := int(floor(length / 0.9))
+		for i in n + 1:
+			var off := -length / 2.0 + 0.04 + i * (length - 0.08) / n
+			slabs.add(wood, Vector3(0.07, 0.72, 0.03), at + into * 0.015 + along * off + Vector3(0, 0.5, 0), turn)
+		# Crown moulding where the wall meets the ceiling.
+		slabs.add(wood, Vector3(length, 0.09, 0.03), at + into * 0.015 + Vector3(0, WALL_H - 0.045, 0), turn)
+		slabs.add(wood, Vector3(length, 0.04, 0.06), at + into * 0.03 + Vector3(0, WALL_H - 0.02, 0), turn)
 	# Ceiling with dark beams.
-	Mats.box(_static, Vector3(s, 0.1, s), Vector3(0, WALL_H + 0.05, 0), Mats.lit(Color(0.32, 0.26, 0.22), 1.0))
-	var beam := Mats.wood(Color(0.18, 0.11, 0.06), Vector3(3, 3, 3))
-	var x := -s / 2.0 + 1.2
-	while x < s / 2.0 - 0.5:
-		Mats.box(_static, Vector3(0.16, 0.18, s), Vector3(x, WALL_H - 0.09, 0), beam)
+	slabs.add(ceiling, Vector3(s, 0.1, s), Vector3(0, WALL_H + 0.05, 0))
+	var x := -h + 1.2
+	while x < h - 0.5:
+		slabs.add(wood, Vector3(0.16, 0.18, s), Vector3(x, WALL_H - 0.09, 0))
 		x += 1.6
-	# Ceiling lamps.
-	var lamp_glow := Mats.glow(Color(1.0, 0.8, 0.55), 2.5)
+	# Windows on the front wall (behind you as you start): night or day outside.
+	_window_mat = StandardMaterial3D.new()
+	_window_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	for wx in [-s / 4.0, s / 4.0]:
+		var z := h
+		slabs.add(wood, Vector3(1.2, 0.08, 0.06), Vector3(wx, 2.52, z - 0.03))
+		slabs.add(wood, Vector3(1.2, 0.06, 0.12), Vector3(wx, 0.98, z - 0.06))
+		for side in [-1.0, 1.0]:
+			slabs.add(wood, Vector3(0.08, 1.6, 0.06), Vector3(wx + side * 0.56, 1.75, z - 0.03))
+		slabs.add(wood, Vector3(0.04, 1.46, 0.04), Vector3(wx, 1.75, z - 0.06))
+		slabs.add(wood, Vector3(1.04, 0.04, 0.04), Vector3(wx, 1.75, z - 0.06))
+		var pane := Mats.box(_static, Vector3(1.04, 1.46, 0.02), Vector3(wx, 1.75, z - 0.035), _window_mat)
+		pane.name = "Window"
+	slabs.build(_static, "Shell")
+	# Ceiling lights: brass fittings with glowing bulbs.
+	var brass := Mats.lit(Color(0.75, 0.55, 0.3), 0.35, 0.8)
+	var bulb := Mats.glow(Color(1.0, 0.82, 0.6), 2.5)
 	for lx in [-s / 4.0, s / 4.0]:
 		for lz in [-s / 4.0, s / 4.0]:
-			Mats.box(_static, Vector3(0.3, 0.06, 0.3), Vector3(lx, WALL_H - 0.2, lz), lamp_glow)
+			var cup := MeshInstance3D.new()
+			var cyl := CylinderMesh.new()
+			cyl.top_radius = 0.07
+			cyl.bottom_radius = 0.13
+			cyl.height = 0.08
+			cup.mesh = cyl
+			cup.material_override = brass
+			cup.position = Vector3(lx, WALL_H - 0.04, lz)
+			_static.add_child(cup)
+			var glow := MeshInstance3D.new()
+			var sphere := SphereMesh.new()
+			sphere.radius = 0.09
+			sphere.height = 0.09
+			sphere.is_hemisphere = true
+			glow.mesh = sphere
+			glow.material_override = bulb
+			glow.position = Vector3(lx, WALL_H - 0.08, lz)
+			glow.rotation.x = PI
+			_static.add_child(glow)
 			var light := OmniLight3D.new()
 			light.position = Vector3(lx, WALL_H - 0.35, lz)
 			light.light_color = Color(1.0, 0.8, 0.58)
@@ -153,61 +199,50 @@ func _build_shell() -> void:
 			light.shadow_enabled = false
 			_static.add_child(light)
 			_ceiling_lights.append(light)
-	# Windows on the front wall (behind you as you start): night or day outside.
-	_window_mat = StandardMaterial3D.new()
-	_window_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	var frame := Mats.wood(Color(0.2, 0.12, 0.07), Vector3(3, 3, 3))
-	for wx in [-s / 4.0, s / 4.0]:
-		Mats.box(_static, Vector3(1.1, 1.5, 0.08), Vector3(wx, 1.75, s / 2.0 - 0.02), frame)
-		var pane := Mats.box(_static, Vector3(1.0, 1.4, 0.02), Vector3(wx, 1.75, s / 2.0 - 0.07), _window_mat)
-		pane.name = "Window"
-		Mats.box(_static, Vector3(0.04, 1.4, 0.03), Vector3(wx, 1.75, s / 2.0 - 0.085), frame)
-		Mats.box(_static, Vector3(1.0, 0.04, 0.03), Vector3(wx, 1.75, s / 2.0 - 0.085), frame)
+	# A chandelier over the middle of the room.
+	var chandelier := Mats.model(_static, "Chandelier_02", Vector3(0, WALL_H - 0.92, 0.1))
+	chandelier.name = "Chandelier"
+	var cl := OmniLight3D.new()
+	cl.position = Vector3(0, WALL_H - 0.7, 0.1)
+	cl.light_color = Color(1.0, 0.82, 0.6)
+	cl.omni_range = s * 0.6
+	cl.omni_attenuation = 1.4
+	_static.add_child(cl)
+	_ceiling_lights.append(cl)
+	# A painting between the windows.
+	var painting := Mats.model(_static, "fancy_picture_frame_01", Vector3(0, 1.75, h - 0.025), PI, 1.5)
+	painting.name = "Painting"
 
 
 func _build_furniture() -> void:
 	var s := size
-	# Rug in the middle.
-	Mats.box(_static, Vector3(3.2, 0.012, 2.2), Vector3(0, 0.006, 0.1), Mats.lit(Color(0.42, 0.1, 0.1), 1.0))
-	Mats.box(_static, Vector3(2.9, 0.014, 1.9), Vector3(0, 0.007, 0.1), Mats.lit(Color(0.55, 0.38, 0.2), 1.0))
-	Mats.box(_static, Vector3(2.7, 0.016, 1.7), Vector3(0, 0.008, 0.1), Mats.lit(Color(0.36, 0.08, 0.09), 1.0))
-	# Reading chair, side table and lamp, front-right.
-	var chair := Node3D.new()
+	# A rug in the middle: a plain border round a patterned middle.
+	var slabs := Slabs.new()
+	slabs.add(Mats.pbr("dark_wood", 0.8, Color(0.25, 0.12, 0.1)), Vector3(3.2, 0.012, 2.2), Vector3(0, 0.006, 0.1))
+	slabs.add(Mats.pbr("quatrefoil_jacquard_fabric", 0.45, Color(1.25, 1.05, 0.9), 1.6), Vector3(2.8, 0.014, 1.8), Vector3(0, 0.007, 0.1))
+	slabs.build(_static, "Rug")
+	# Reading chair and footstool, front-right, facing into the room.
+	var chair_at := Vector3(s / 2.0 - 1.3, 0, s / 2.0 - 1.4)
+	# Models face +Z: turn it to look across the room.
+	var facing := deg_to_rad(-135)
+	var chair := Mats.model(_static, "GreenChair_01", chair_at, facing)
 	chair.name = "ReadingChair"
-	chair.position = Vector3(s / 2.0 - 1.3, 0, s / 2.0 - 1.4)
-	chair.rotation.y = deg_to_rad(-35)
-	_static.add_child(chair)
-	var leather := Mats.lit(Color(0.35, 0.12, 0.08), 0.55)
-	Mats.box(chair, Vector3(0.85, 0.42, 0.8), Vector3(0, 0.21, 0), leather)
-	Mats.box(chair, Vector3(0.85, 0.75, 0.18), Vector3(0, 0.62, 0.32), leather)
-	Mats.box(chair, Vector3(0.16, 0.25, 0.8), Vector3(-0.42, 0.52, 0), leather)
-	Mats.box(chair, Vector3(0.16, 0.25, 0.8), Vector3(0.42, 0.52, 0), leather)
-	Mats.box(chair, Vector3(0.7, 0.1, 0.62), Vector3(0, 0.47, -0.04), Mats.lit(Color(0.42, 0.16, 0.1), 0.6))
-	Mats.collider(chair, Vector3(0.95, 1.0, 0.85), Vector3(0, 0.5, 0), 1)
-	var table := Node3D.new()
-	table.position = Vector3(s / 2.0 - 0.55, 0, s / 2.0 - 2.2)
-	_static.add_child(table)
-	var tw := Mats.wood(Color(0.3, 0.18, 0.1), Vector3(3, 3, 3))
-	Mats.box(table, Vector3(0.55, 0.04, 0.55), Vector3(0, 0.6, 0), tw)
-	Mats.box(table, Vector3(0.06, 0.6, 0.06), Vector3(0, 0.3, 0), tw)
-	Mats.box(table, Vector3(0.4, 0.03, 0.4), Vector3(0, 0.015, 0), tw)
-	Mats.box(table, Vector3(0.03, 0.4, 0.03), Vector3(0, 0.82, 0), Mats.lit(Color(0.7, 0.55, 0.3), 0.3, 0.8))
-	_lamp_shade_mat = Mats.glow(Color(1.0, 0.78, 0.5), 1.5)
-	var shade := MeshInstance3D.new()
-	var cone := CylinderMesh.new()
-	cone.top_radius = 0.09
-	cone.bottom_radius = 0.17
-	cone.height = 0.2
-	shade.mesh = cone
-	shade.material_override = _lamp_shade_mat
-	shade.position = Vector3(0, 1.08, 0)
-	table.add_child(shade)
+	Mats.collider(chair, Vector3(0.7, 1.0, 0.7), Vector3(0, 0.5, 0), 1)
+	var fwd := Basis(Vector3.UP, facing) * Vector3(0, 0, 1)
+	var stool := Mats.model(_static, "Ottoman_01", chair_at + fwd * 0.85, facing, 0.7)
+	Mats.collider(stool, Vector3(0.88, 0.62, 0.62), Vector3(0, 0.31, 0), 1)
+	# Side table with an oil lamp and a little plant.
+	var table_at := Vector3(s / 2.0 - 0.5, 0, s / 2.0 - 2.25)
+	var table := Mats.model(_static, "side_table_01", table_at, -PI / 2.0)
+	Mats.collider(table, Vector3(0.55, 0.55, 0.45), Vector3(0, 0.275, 0), 1)
+	Mats.model(_static, "vintage_oil_lamp", table_at + Vector3(0.05, 0.55, -0.1))
+	Mats.model(_static, "potted_plant_04", table_at + Vector3(-0.05, 0.55, 0.13), 0.6)
 	_lamp = OmniLight3D.new()
-	_lamp.position = Vector3(0, 1.0, 0)
+	_lamp.position = table_at + Vector3(0.05, 1.05, -0.1)
 	_lamp.light_color = Color(1.0, 0.75, 0.48)
 	_lamp.omni_range = 3.5
 	_lamp.shadow_enabled = false
-	table.add_child(_lamp)
+	_static.add_child(_lamp)
 
 
 func _place_cases(pieces: Array) -> void:
@@ -229,7 +264,7 @@ func _place_cases(pieces: Array) -> void:
 	var x := -(used - GAP) / 2.0
 	for p in back:
 		var w := Bookcase.width_for(p.columns)
-		_add_case(p, Vector3(x + w / 2.0, 0, -s / 2.0 + Bookcase.DEPTH / 2.0), 0.0)
+		_add_case(p, Vector3(x + w / 2.0, 0, -s / 2.0 + Bookcase.DEPTH / 2.0 + WALL_INSET), 0.0)
 		x += w + GAP
 	var side_len := s - 0.4 - 2.4  # keep the front corners free around the door end
 	var along: Array[float] = [0.0, 0.0]  # left, right
@@ -243,9 +278,9 @@ func _place_cases(pieces: Array) -> void:
 			continue
 		var z: float = -s / 2.0 + 0.4 + along[side] + w / 2.0
 		if side == 0:
-			_add_case(p, Vector3(-s / 2.0 + Bookcase.DEPTH / 2.0, 0, z), PI / 2.0)
+			_add_case(p, Vector3(-s / 2.0 + Bookcase.DEPTH / 2.0 + WALL_INSET, 0, z), PI / 2.0)
 		else:
-			_add_case(p, Vector3(s / 2.0 - Bookcase.DEPTH / 2.0, 0, z), -PI / 2.0)
+			_add_case(p, Vector3(s / 2.0 - Bookcase.DEPTH / 2.0 - WALL_INSET, 0, z), -PI / 2.0)
 		along[side] += w + GAP
 		side = 1 - side
 
@@ -320,12 +355,11 @@ func apply_lighting(preset: String) -> void:
 			_lamp.light_energy = 2.4
 			_window_mat.albedo_color = Color(0.03, 0.05, 0.12)
 		_:
-			env.ambient_light_color = Color(0.75, 0.6, 0.45)
-			env.ambient_light_energy = 0.38
+			env.ambient_light_color = Color(0.8, 0.66, 0.5)
+			env.ambient_light_energy = 0.55
 			_set_ceiling(1.0)
 			_lamp.light_energy = 1.3
 			_window_mat.albedo_color = Color(0.08, 0.12, 0.25)
-	_lamp_shade_mat.emission_energy_multiplier = _lamp.light_energy + 0.3
 
 
 func _set_ceiling(energy: float) -> void:

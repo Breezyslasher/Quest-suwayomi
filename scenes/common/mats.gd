@@ -1,5 +1,6 @@
 class_name Mats
-## Shared materials, built once. Procedural so the app ships no texture files.
+## Shared materials, built once: plain colours, and tiled PBR textures from
+## assets/textures (see tools/fetch_assets.py).
 
 static var _cache := {}
 
@@ -55,6 +56,88 @@ static func wood(base: Color, scale: Vector3 = Vector3(1, 1, 1)) -> StandardMate
 	return m
 
 
+## A tiled PBR material from assets/textures/<name>: colour, OpenGL normal
+## map, and ambient occlusion / roughness / metal packed in one image.
+## `tile` is how many metres one copy of the texture covers; use it on
+## Slabs meshes (their texture coordinates are in metres).
+static func pbr(name: String, tile: float = 1.0, tint: Color = Color.WHITE, normal_strength: float = 1.0) -> StandardMaterial3D:
+	var key := "pbr:%s:%.3f:%s:%.2f" % [name, tile, tint.to_html(), normal_strength]
+	if _cache.has(key):
+		return _cache[key]
+	var dir := "res://assets/textures/%s/" % name
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load(dir + "diff.jpg")
+	m.albedo_color = tint
+	m.normal_enabled = true
+	m.normal_texture = load(dir + "nor_gl.jpg")
+	m.normal_scale = normal_strength
+	var arm: Texture2D = load(dir + "arm.jpg")
+	m.roughness_texture = arm
+	m.roughness_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_GREEN
+	m.roughness = 1.0
+	m.ao_enabled = true
+	m.ao_texture = arm
+	m.ao_texture_channel = BaseMaterial3D.TEXTURE_CHANNEL_RED
+	m.uv1_scale = Vector3(1.0 / tile, 1.0 / tile, 1.0)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.set_meta("metres", true)  # Mats.box gives it a mesh tiled in metres
+	_cache[key] = m
+	return m
+
+
+## A box mesh whose texture coordinates are in metres (for pbr materials).
+static func slab_mesh(size: Vector3) -> Mesh:
+	var key := "slab:%.4f:%.4f:%.4f" % [size.x, size.y, size.z]
+	if not _cache.has(key):
+		var s := Slabs.new()
+		s.add(StandardMaterial3D.new(), size, Vector3.ZERO)
+		_cache[key] = s.mesh()
+	return _cache[key]
+
+
+## A Poly Haven model from assets/models/<name>, standing on y = 0 under
+## `parent` at `pos`, turned `yaw` radians. Its shadows are its own.
+static func model(parent: Node3D, name: String, pos: Vector3, yaw: float = 0.0, scale: float = 1.0) -> Node3D:
+	var scene: PackedScene = load("res://assets/models/%s/%s.gltf" % [name, name])
+	var n := scene.instantiate() as Node3D
+	n.name = name
+	n.position = pos
+	n.rotation.y = yaw
+	n.scale = Vector3.ONE * scale
+	parent.add_child(n)
+	_fix_glass(n)
+	return n
+
+
+## Glass comes as a texture whose see-through part (alpha) the JPEG can't
+## carry: make it clear glass instead of a black solid.
+static func _fix_glass(root: Node) -> void:
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		for i in mi.mesh.get_surface_count():
+			var mat := mi.mesh.surface_get_material(i)
+			if mat != null and mat.resource_name.to_lower().contains("glass"):
+				var g := StandardMaterial3D.new()
+				g.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+				g.albedo_color = Color(0.92, 0.94, 0.9, 0.18)
+				g.roughness = 0.05
+				g.metallic_specular = 0.9
+				mi.set_surface_override_material(i, g)
+
+
+## The model's bounds in its parent's space (for sitting things on it).
+static func bounds(node: Node3D) -> AABB:
+	var out := AABB()
+	var first := true
+	for mi in node.find_children("*", "MeshInstance3D", true, false):
+		var m := mi as MeshInstance3D
+		var t := node.get_parent_node_3d().global_transform.affine_inverse() * m.global_transform
+		var box := t * m.get_aabb()
+		out = box if first else out.merge(box)
+		first = false
+	return out
+
+
 static func glow(color: Color, energy: float = 2.0) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = color
@@ -67,7 +150,7 @@ static func glow(color: Color, energy: float = 2.0) -> StandardMaterial3D:
 ## A box as a mesh instance, positioned by its centre.
 static func box(parent: Node3D, size: Vector3, pos: Vector3, material: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	mi.mesh = box_mesh(size)
+	mi.mesh = slab_mesh(size) if material != null and material.has_meta("metres") else box_mesh(size)
 	mi.material_override = material
 	mi.position = pos
 	parent.add_child(mi)

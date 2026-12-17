@@ -23,6 +23,19 @@ func _ready() -> void:
 	await Library.loaded
 	await _frames(40)
 	await _shot("1_room")
+	var cam0: Camera3D = main.player.head
+	var keep := cam0.global_transform
+	var rs: float = main.home.size
+	cam0.global_position = Vector3(-0.3, 1.5, rs / 2.0 - 3.2)
+	cam0.look_at(Vector3(rs / 2.0 - 1.0, 0.6, rs / 2.0 - 1.7))
+	await _frames(10)
+	await _shot("1c_corner")
+	cam0.global_position = Vector3(0, 1.6, 0)
+	cam0.look_at(Vector3(0, 1.5, rs / 2.0))
+	await _frames(10)
+	await _shot("1d_front")
+	cam0.global_transform = keep
+	await _frames(5)
 	var player: Player = main.player
 	var cam: Camera3D = player.head
 	# Look at a book from the far end of the room.

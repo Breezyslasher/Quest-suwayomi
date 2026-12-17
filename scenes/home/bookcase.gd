@@ -68,7 +68,7 @@ func update_count() -> void:
 ## A short note above the sign ("Moved to ...").
 func flash(text: String) -> void:
 	if _flash == null:
-		_flash = Mats.label(self, "", 0.0007, Color(1.0, 0.92, 0.7), Vector3(0, height() + SIGN_H + 0.14, 0.04), 64)
+		_flash = Mats.label(self, "", 0.0007, Color(1.0, 0.92, 0.7), Vector3(0, height() + SIGN_H + 0.22, 0.04), 64)
 		_flash.name = "Flash"
 	_flash.text = text
 	_flash.visible = true
@@ -84,37 +84,69 @@ func flash(text: String) -> void:
 func _ready() -> void:
 	var w := width()
 	var height := height()
-	var wood := Mats.wood(Color(0.33, 0.2, 0.12), Vector3(2, 2, 2))
-	var dark := Mats.wood(Color(0.2, 0.12, 0.07), Vector3(2, 2, 2))
-	# Back, sides and dividers, top, plinth.
-	Mats.box(self, Vector3(w, height, 0.02), Vector3(0, height / 2.0, -DEPTH / 2.0 + 0.01), dark)
+	var s := Slabs.new()
+	var wood := wood_material()
+	var dark := Mats.pbr("dark_wood", 1.2, Color(0.55, 0.5, 0.48))
+	var front := DEPTH / 2.0
+	# Carcass: back, sides and dividers.
+	s.add(dark, Vector3(w, height, 0.02), Vector3(0, height / 2.0, -front + 0.01))
 	for c in columns + 1:
 		var x := -w / 2.0 + PANEL / 2.0 + c * (COLUMN_W + PANEL)
-		Mats.box(self, Vector3(PANEL, height, DEPTH), Vector3(x, height / 2.0, 0), wood)
-	Mats.box(self, Vector3(w + 0.04, 0.05, DEPTH + 0.03), Vector3(0, height + 0.025, 0.005), wood)
-	Mats.box(self, Vector3(w, FIRST_BOARD, DEPTH), Vector3(0, FIRST_BOARD / 2.0, 0.0), dark)
+		s.add(wood, Vector3(PANEL, height, DEPTH), Vector3(x, height / 2.0, 0))
+		# Face frame: a stile a little proud of each divider, the outer ones wider.
+		var stile_w := PANEL + (0.03 if c == 0 or c == columns else 0.012)
+		var sx := x + (-0.015 if c == 0 else (0.015 if c == columns else 0.0))
+		s.add(wood, Vector3(stile_w, height - FIRST_BOARD + 0.02, 0.018), Vector3(sx, (height + FIRST_BOARD) / 2.0 - 0.01, front + 0.009))
+	# Plinth: a recessed base with a moulded front and a cap strip.
+	s.add(dark, Vector3(w, FIRST_BOARD, DEPTH - 0.02), Vector3(0, FIRST_BOARD / 2.0, -0.01))
+	s.add(wood, Vector3(w + 0.03, FIRST_BOARD - 0.012, 0.03), Vector3(0, (FIRST_BOARD - 0.012) / 2.0, front + 0.0))
+	s.add(wood, Vector3(w + 0.04, 0.014, 0.045), Vector3(0, FIRST_BOARD - 0.007, front + 0.003))
+	# Shelves, each with an apron under its front edge (the lowest sits on the plinth).
 	for r in ROWS:
 		var y := FIRST_BOARD + r * ROW_H
-		Mats.box(self, Vector3(w - PANEL, 0.022, DEPTH - 0.02), Vector3(0, y - 0.011, 0.0), wood)
+		s.add(wood, Vector3(w - PANEL, 0.022, DEPTH - 0.02), Vector3(0, y - 0.011, 0.0))
+		if r > 0:
+			s.add(wood, Vector3(w - PANEL, 0.026, 0.018), Vector3(0, y - 0.022 - 0.013, front - 0.009))
+	# Cornice: three steps, each further out, back edges flush with the wall.
+	var steps := [[0.02, 0.04, 0.01], [0.06, 0.03, 0.05], [0.1, 0.028, 0.09]]
+	var top := height
+	for st in steps:
+		var grow: float = st[0]
+		var th: float = st[1]
+		var deep: float = st[2]
+		s.add(wood, Vector3(w + grow, th, DEPTH + deep), Vector3(0, top + th / 2.0, deep / 2.0))
+		top += th
+	s.build(self, "Case")
 	# The case is solid to the player and to teleport arcs.
 	Mats.collider(self, Vector3(w, height, DEPTH), Vector3(0, height / 2.0, 0), 1)
 	_build_sign(w, height)
+
+
+## Rich mahogany, shared with the panelling round the room.
+static func wood_material() -> StandardMaterial3D:
+	return Mats.pbr("dark_wood", 1.2, Color(0.95, 0.85, 0.8))
 
 
 ## The category's name on a board above the case: big, bold letters (the
 ## spines' Oswald) so it reads from across the room.
 func _build_sign(w: float, height: float) -> void:
 	var board_w := minf(w * 0.9, 2.0)
-	var y := height + SIGN_H / 2.0 + 0.04
-	Mats.box(self, Vector3(board_w, SIGN_H, 0.03), Vector3(0, y, 0.02), Mats.wood(Color(0.16, 0.09, 0.05), Vector3(2, 2, 2)))
-	Mats.box(self, Vector3(board_w - 0.02, SIGN_H - 0.02, 0.032), Vector3(0, y, 0.02), Mats.lit(Color(0.13, 0.08, 0.05), 0.5))
-	var l := Mats.label(self, title, 0.0011, Color(1.0, 0.85, 0.55), Vector3(0, y + 0.025, 0.038), 96)
+	var y := height + SIGN_H / 2.0 + 0.12
+	var s := Slabs.new()
+	var wood := wood_material()
+	# A dark panel in a moulded frame.
+	s.add(Mats.lit(Color(0.12, 0.07, 0.045), 0.45), Vector3(board_w - 0.04, SIGN_H - 0.04, 0.02), Vector3(0, y, 0.02))
+	for side in [-1.0, 1.0]:
+		s.add(wood, Vector3(board_w, 0.03, 0.035), Vector3(0, y + side * (SIGN_H / 2.0 - 0.015), 0.025))
+		s.add(wood, Vector3(0.03, SIGN_H, 0.035), Vector3(side * (board_w / 2.0 - 0.015), y, 0.025))
+	s.build(self, "Sign")
+	var l := Mats.label(self, title, 0.0011, Color(1.0, 0.85, 0.55), Vector3(0, y + 0.025, 0.034), 96)
 	l.font = Book.spine_font("edge_wrap")
 	var tw := l.font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 96).x
 	# Letters about 12 cm tall, smaller only when a long name needs the room.
-	l.pixel_size = minf(0.0012, (board_w - 0.1) / maxf(1.0, tw))
+	l.pixel_size = minf(0.0012, (board_w - 0.12) / maxf(1.0, tw))
 	l.outline_size = 0
-	var count := Mats.label(self, "%d series" % mangas.size(), 0.0005, Color(0.8, 0.68, 0.48), Vector3(0, y - 0.09, 0.038), 48)
+	var count := Mats.label(self, "%d series" % mangas.size(), 0.0005, Color(0.8, 0.68, 0.48), Vector3(0, y - 0.09, 0.034), 48)
 	count.font = Book.spine_font("edge_wrap")
 	count.name = "Count"
 
