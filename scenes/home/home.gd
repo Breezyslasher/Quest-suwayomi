@@ -241,6 +241,7 @@ func _fill_shelves() -> void:
 	var queue: Array = []
 	for bc in cases:
 		queue.append_array(bc.slots())
+	Diag.log("room %.1f m, %d bookcases, placing %d books" % [size, cases.size(), queue.size()])
 	var made := 0
 	for slot in queue:
 		if gen != _generation:
@@ -251,6 +252,8 @@ func _fill_shelves() -> void:
 		made += 1
 		if made % BOOKS_PER_FRAME == 0:
 			await get_tree().process_frame
+	if not queue.is_empty():
+		Diag.log("all %d books on the shelves" % made)
 
 
 ## Where the player starts: front of the room, facing the back wall.

@@ -12,9 +12,12 @@ var _board_title: Label3D
 var _board_text: Label3D
 var _placed := false
 var _hint: Label
+var _frame_ms := 0
+var _next_stats := 0
 
 
 func _ready() -> void:
+	Diag.log("app starting")
 	home = HomeRoom.new()
 	home.name = "Home"
 	add_child(home)
@@ -23,6 +26,7 @@ func _ready() -> void:
 	player.name = "Player"
 	add_child(player)
 	player.place_at(home.start_transform())
+	Diag.log("player ready, VR=%s" % player.xr_active)
 
 	interaction = Interaction.new()
 	interaction.name = "Interaction"
@@ -50,6 +54,7 @@ func _ready() -> void:
 	Library.loaded.connect(_on_loaded)
 	Library.failed.connect(_on_failed)
 
+	Diag.log("scene ready, server configured=%s" % Api.is_configured())
 	if Api.is_configured():
 		Library.refresh()
 	else:
@@ -58,6 +63,7 @@ func _ready() -> void:
 
 
 func _on_loaded() -> void:
+	Diag.log("library loaded: %d series on %d shelves" % [Library.mangas.size(), Library.shelves.size()])
 	home.build(Library.shelves)
 	if not _placed:
 		_placed = true
@@ -72,6 +78,7 @@ func _on_loaded() -> void:
 
 
 func _on_failed(message: String) -> void:
+	Diag.log("library failed: " + message)
 	wrist.set_status(message)
 	_show_board("Couldn't load your library", "%s\n\nCheck the server on your wrist menu (left menu button), then try again." % message)
 	if not Api.is_configured():
@@ -161,3 +168,14 @@ func _build_desktop_overlay() -> void:
 	_hint.add_theme_color_override("font_shadow_color", Color(0, 0, 0, 0.8))
 	_hint.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(_hint)
+
+
+## Report any frame where the app froze, so a log shows what stalled.
+func _process(_delta: float) -> void:
+	var now := Time.get_ticks_msec()
+	if _frame_ms > 0 and now - _frame_ms > 300:
+		Diag.log("FROZE for %d ms (books on shelves: %d)" % [now - _frame_ms, home.books_root.get_child_count()])
+	_frame_ms = now
+	if now >= _next_stats:
+		_next_stats = now + 10000
+		Diag.log("fps %d, draw calls %d, objects %d, books %d" % [Engine.get_frames_per_second(), Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME), Performance.get_monitor(Performance.RENDER_TOTAL_OBJECTS_IN_FRAME), home.books_root.get_child_count()])

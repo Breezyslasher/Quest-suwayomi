@@ -22,8 +22,11 @@ func refresh() -> void:
 	if not Api.is_configured():
 		_fail("No server set up yet")
 		return
+	Diag.log("asking server for its name")
 	server_name = await Api.probe(Api.base_url(), 8.0)
+	Diag.log("server: '%s'; asking for the library" % server_name)
 	var res := await Api.fetch_library()
+	Diag.log("library answer: %d series, error='%s'" % [res.mangas.size(), res.error])
 	is_loading = false
 	if not res.error.is_empty():
 		_fail(res.error)
