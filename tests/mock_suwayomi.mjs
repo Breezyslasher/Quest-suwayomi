@@ -40,6 +40,14 @@ http.createServer(async (req, res) => {
     else if (q.query.includes('inLibrary')) data = { categories: { nodes: [{ id: 0, name: 'Default', order: 0 }, { id: 1, name: 'Reading', order: 1 }, { id: 2, name: 'Favorites', order: 2 }, { id: 3, name: 'Empty', order: 3 }] }, mangas: { nodes: mangas } };
     else if (q.query.includes('chapters(')) data = { chapters: { nodes: chaptersFor(v.mangaId) } };
     else if (q.query.includes('fetchChapterPages')) { const ch = v.chapterId; data = { fetchChapterPages: { pages: [0, 1, 2, 3, 4].map((i) => `/api/v1/manga/${Math.floor(ch / 100)}/chapter/${ch % 100}/page/${i}`) } }; }
+    else if (q.query.includes('updateMangaCategories')) {
+      const m = mangas.find((x) => x.id === v.id);
+      let ids = v.clear ? [] : m.categories.nodes.map((c) => c.id);
+      ids = ids.filter((id) => !(v.remove || []).includes(id));
+      for (const id of v.add || []) if (!ids.includes(id)) ids.push(id);
+      m.categories.nodes = ids.map((id) => ({ id }));
+      data = { updateMangaCategories: { manga: { id: m.id, categories: { nodes: m.categories.nodes } } } };
+    }
     else if (q.query.includes('updateChapter')) data = { updateChapter: { chapter: { id: v.id } } };
     res.writeHead(200, { 'content-type': 'application/json' });
     return res.end(JSON.stringify(data ? { data } : { errors: [{ message: 'unknown query' }] }));

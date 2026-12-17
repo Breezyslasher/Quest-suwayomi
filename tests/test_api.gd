@@ -64,6 +64,22 @@ func _ready() -> void:
 
 	check((await Api.save_progress(102, 3, false)).is_empty(), "progress saves")
 
+	# Moving a series between bookcases moves it between categories.
+	check(Api.category_patch(1, 2) == {"clear": false, "add": [2], "remove": [1]}, "move: add the new category, drop the old")
+	check(Api.category_patch(0, 2) == {"clear": false, "add": [2], "remove": []}, "from Default: just add")
+	check(Api.category_patch(1, 0).clear, "to Default: no categories")
+	var reading: Dictionary = Library.shelves[1]
+	var mover: Dictionary = reading.mangas[0]
+	var moved := await Api.move_manga(int(mover.id), 1, 2)
+	check(moved.error.is_empty() and moved.categories == [2], "server moves it to Favorites: %s" % [moved])
+	Library.recategorize(mover, moved.categories)
+	var favs: Array = Library.shelves.filter(func(s): return s.name == "Favorites")
+	check(not favs.is_empty() and (favs[0].mangas as Array).has(mover), "and it's on the Favorites shelf")
+	var back := await Api.move_manga(int(mover.id), 2, 0)
+	check(back.error.is_empty() and back.categories.is_empty(), "to Default clears its categories")
+	Library.recategorize(mover, back.categories)
+	check((Library.shelves[0].mangas as Array).has(mover), "and it's on the Library shelf")
+
 	var bad := ImageCache.decode_image(PackedByteArray([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]), 512)
 	check(bad == null, "garbage bytes are rejected, not crashed on")
 

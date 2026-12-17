@@ -9,6 +9,7 @@ signal failed(message: String)
 ## [{id, name, order, mangas: [manga, ...]}] in the server's category order.
 var shelves: Array = []
 var mangas: Array = []
+var categories: Array = []
 var server_name := ""
 var last_error := ""
 var is_loading := false
@@ -32,6 +33,7 @@ func refresh() -> void:
 		_fail(res.error)
 		return
 	mangas = res.mangas
+	categories = res.categories
 	shelves = group_by_category(res.categories, res.mangas)
 	last_error = ""
 	loaded.emit()
@@ -75,6 +77,12 @@ static func group_by_category(categories: Array, all_mangas: Array) -> Array:
 		if not shelf.mangas.is_empty():
 			result.append(shelf)
 	return result
+
+
+## A series' categories changed on the server (moved to another bookcase).
+func recategorize(manga: Dictionary, category_ids: Array) -> void:
+	manga.categories = category_ids
+	shelves = group_by_category(categories, mangas)
 
 
 ## After reading: keep the shelf badge in step without a full reload.

@@ -37,6 +37,7 @@ func _ready() -> void:
 	await _test_spines()
 	await _test_physics()
 	await _test_neighbours()
+	await _test_reshelve()
 	print("%d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
 
@@ -63,6 +64,44 @@ func _test_spines() -> void:
 	check(book._badge.position.y > Book.HEIGHT / 2.0, "unread tab sits above the book")
 	Settings.spine_style = saved
 	book.queue_free()
+
+
+## Put a book on another bookcase and it goes there (and back again when
+## the server says no, as here with no server set up).
+func _test_reshelve() -> void:
+	var home := HomeRoom.new()
+	add_child(home)
+	var mk := func(id: int, title: String) -> Dictionary:
+		return {"id": id, "title": title, "thumbnail": "", "chapter_count": 10, "categories": []}
+	home.build([
+		{"id": 1, "name": "Reading", "mangas": [mk.call(1, "A"), mk.call(2, "B"), mk.call(3, "C")]},
+		{"id": 2, "name": "Done", "mangas": [mk.call(4, "D")]},
+	])
+	for i in 10:
+		await get_tree().process_frame
+	var reading: Bookcase = home.cases[0]
+	var done: Bookcase = home.cases[1]
+	check(reading.books.size() == 3 and done.books.size() == 1, "each bookcase knows its books")
+	var book: Book = reading.books[1]
+	var c_home := reading.books[2].home
+	var hand := Node3D.new()
+	home.add_child(hand)
+	hand.global_position = done.to_global(Vector3(0.2, 1.0, Bookcase.DEPTH / 2.0 + 0.1))
+	book.grab(hand, null)
+	for i in 30:
+		await get_tree().process_frame
+	check(home.case_at(book.global_position) == done, "held in front of the other bookcase")
+	book.drop()
+	check(book.state == Book.State.RETURNING and book.shelf_case == done, "let go there, it goes on that bookcase")
+	check(done.books == [done.books[0], book] and done.mangas.size() == 2, "at the end of its shelves")
+	check(book.home.origin.distance_to(done.to_global(Vector3.ZERO)) < 2.0, "its new slot is on that bookcase")
+	check(reading.books.size() == 2 and reading.books[1].home.origin.distance_to(c_home.origin) > 0.01, "the books it left close the gap")
+	check(reading.books[0].shelf_next == reading.books[1], "and are neighbours now")
+	await get_tree().create_timer(0.8).timeout
+	check(book.shelf_case == reading and reading.books.size() == 3, "no server: it goes back to its old bookcase")
+	check(book.state == Book.State.SHELVED and book.global_position.distance_to(reading.to_global(Vector3.ZERO)) < 2.0, "and sits there again")
+	home.queue_free()
+	Book.reshelve = Callable()
 
 
 ## Taking a book off a shelf shows the covers of the books either side.

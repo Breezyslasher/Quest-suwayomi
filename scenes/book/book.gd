@@ -33,6 +33,11 @@ const TITLE_AREA := {
 
 static var _fonts := {}
 static var _page_edge: ShaderMaterial
+## Set by the room: called with a book let go away from its slot; true if it
+## put the book on a bookcase.
+static var reshelve: Callable
+## Let go faster than this (m/s) and a book is thrown, not put on a shelf.
+const PLACE_SPEED := 1.5
 
 var manga: Dictionary = {}
 var thickness := 0.025
@@ -50,6 +55,8 @@ var state := State.SHELVED:
 ## shelf_prev, the back cover shelf_next (null at a row end).
 var shelf_prev: Book
 var shelf_next: Book
+## The bookcase this book belongs on.
+var shelf_case: Node3D
 var is_open := false
 ## Where it lives on the shelf (global).
 var home: Transform3D
@@ -580,6 +587,8 @@ func drop() -> void:
 	if global_position.distance_to(home.origin) < SHELVE_DISTANCE:
 		return_to_shelf()
 		return
+	if reshelve.is_valid() and _hand_velocity.length() < PLACE_SPEED and reshelve.call(self):
+		return
 	state = State.DROPPED
 	_rigid = RigidBody3D.new()
 	_rigid.name = name + "_Physics"
@@ -613,6 +622,18 @@ func _end_physics() -> void:
 		remove_from_group("loose_books")
 	if not is_open:
 		_body.collision_layer = BOOK_LAYER
+
+
+## A new slot on the shelf (books were added or taken away).
+func relocate(slot: Transform3D, ends: Dictionary) -> void:
+	home = slot
+	_ends = ends
+	if state == State.SHELVED:
+		if _move != null:
+			_move.kill()
+		_move = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+		_move.tween_property(self, "global_transform", home, 0.3)
+	_apply_detail()
 
 
 ## Back to its spot on the shelf, closing first.

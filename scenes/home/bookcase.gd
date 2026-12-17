@@ -16,6 +16,12 @@ const ROW_ORDER := [1, 2, 0, 3, 4, 5]
 var title := ""
 var mangas: Array = []
 var columns := 1
+## The Suwayomi category on these shelves (0: Default).
+var category_id := 0
+## The books on these shelves, in the order of mangas.
+var books: Array[Book] = []
+var _flash: Label3D
+var _flash_tween: Tween
 
 
 static func capacity_columns(list: Array) -> int:
@@ -34,9 +40,48 @@ func width() -> float:
 	return width_for(columns)
 
 
+static func height() -> float:
+	return FIRST_BOARD + ROWS * ROW_H + 0.08
+
+
+## Is this point on the shelves, or just in front of them (where a hand puts
+## a book back)?
+func holds_point(global_point: Vector3) -> bool:
+	var l := to_local(global_point)
+	return absf(l.x) < width() / 2.0 and l.y > 0.0 and l.y < height() \
+		and l.z > -DEPTH / 2.0 and l.z < DEPTH / 2.0 + 0.3
+
+
+## Would one more series still fit on these shelves?
+func has_room_for(manga: Dictionary) -> bool:
+	return capacity_columns(mangas + [manga]) <= columns
+
+
+func update_count() -> void:
+	var count := get_node_or_null("Count") as Label3D
+	if count != null:
+		count.text = "%d series" % mangas.size()
+
+
+## A short note above the sign ("Moved to ...").
+func flash(text: String) -> void:
+	if _flash == null:
+		_flash = Mats.label(self, "", 0.0007, Color(1.0, 0.92, 0.7), Vector3(0, height() + 0.3, 0.04), 64)
+		_flash.name = "Flash"
+	_flash.text = text
+	_flash.visible = true
+	_flash.modulate.a = 1.0
+	if _flash_tween != null:
+		_flash_tween.kill()
+	_flash_tween = create_tween()
+	_flash_tween.tween_interval(2.5)
+	_flash_tween.tween_property(_flash, "modulate:a", 0.0, 0.6)
+	_flash_tween.tween_callback(func() -> void: _flash.visible = false)
+
+
 func _ready() -> void:
 	var w := width()
-	var height := FIRST_BOARD + ROWS * ROW_H + 0.08
+	var height := height()
 	var wood := Mats.wood(Color(0.33, 0.2, 0.12), Vector3(2, 2, 2))
 	var dark := Mats.wood(Color(0.2, 0.12, 0.07), Vector3(2, 2, 2))
 	# Back, sides and dividers, top, plinth.

@@ -9,6 +9,9 @@ const LIBRARY_QUERY := "query { categories { nodes { id name order } } mangas(co
 const LIBRARY_QUERY_BASIC := "query { categories { nodes { id name order } } mangas(condition: { inLibrary: true }) { nodes { id title thumbnailUrl description author artist genre status unreadCount chapters { totalCount } categories { nodes { id } } } } }"
 const CHAPTERS_QUERY := "query($mangaId: Int!) { chapters(condition: { mangaId: $mangaId }) { nodes { id name chapterNumber sourceOrder pageCount isRead lastPageRead } } }"
 const PAGES_MUTATION := "mutation($chapterId: Int!) { fetchChapterPages(input: { chapterId: $chapterId }) { pages } }"
+## Move a series between categories. clear empties its categories (it goes to
+## Default); add/remove are category ids.
+const CATEGORY_MUTATION := "mutation($id: Int!, $clear: Boolean, $add: [Int!], $remove: [Int!]) { updateMangaCategories(input: { id: $id, patch: { clearCategories: $clear, addToCategories: $add, removeFromCategories: $remove } }) { manga { id categories { nodes { id } } } } }"
 const PROGRESS_MUTATION := "mutation($id: Int!, $lastPageRead: Int!, $isRead: Boolean!) { updateChapter(input: { id: $id, patch: { lastPageRead: $lastPageRead, isRead: $isRead } }) { chapter { id } } }"
 const ABOUT_QUERY := "{ aboutServer { name version } }"
 
@@ -207,6 +210,33 @@ func fetch_page_urls(chapter_id: int) -> Dictionary:
 			if typeof(p) == TYPE_STRING and not str(p).is_empty():
 				pages.append(absolute(str(p)))
 	return {"pages": pages, "error": ""}
+
+
+## What to ask the server for when a series moves from one category's
+## bookcase to another's. Category 0 is Default (no category): moving there
+## empties the series' categories; moving from it just adds the new one.
+## Other categories the series is in are kept.
+static func category_patch(from_cat: int, to_cat: int) -> Dictionary:
+	if to_cat == 0:
+		return {"clear": true, "add": [], "remove": []}
+	return {"clear": false, "add": [to_cat], "remove": [] if from_cat == 0 else [from_cat]}
+
+
+## Move a series to another category. Returns {"categories": [ids], "error"}.
+func move_manga(manga_id: int, from_cat: int, to_cat: int) -> Dictionary:
+	if not is_configured():
+		return {"categories": [], "error": "No server set up"}
+	var vars := category_patch(from_cat, to_cat)
+	vars["id"] = manga_id
+	var res := await graphql(CATEGORY_MUTATION, vars)
+	if not res.error.is_empty():
+		return {"categories": [], "error": res.error}
+	var cats: Array = []
+	var manga: Variant = (res.data.get("updateMangaCategories", {}) as Dictionary).get("manga", {}) if typeof(res.data.get("updateMangaCategories")) == TYPE_DICTIONARY else {}
+	for c in nodes(manga, "categories"):
+		if typeof(c) == TYPE_DICTIONARY and typeof(c.get("id")) != TYPE_NIL:
+			cats.append(int(c.id))
+	return {"categories": cats, "error": ""}
 
 
 ## Remember where the reader is.

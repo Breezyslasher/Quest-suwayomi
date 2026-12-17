@@ -34,6 +34,7 @@ func _ready() -> void:
 	env.background_color = Color(0.02, 0.02, 0.03)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	Book.reshelve = try_reshelve
 	_env.environment = env
 	add_child(_env)
 	books_root = Node3D.new()
@@ -61,13 +62,13 @@ func build(shelves: Array) -> void:
 		var cols := Bookcase.capacity_columns(shelf.mangas)
 		var max_cols := 5
 		if cols <= max_cols:
-			pieces.append({"title": shelf.name, "mangas": shelf.mangas, "columns": cols})
+			pieces.append({"title": shelf.name, "id": int(shelf.get("id", 0)), "mangas": shelf.mangas, "columns": cols})
 		else:
 			var per := int(ceil(float(shelf.mangas.size()) / ceil(float(cols) / max_cols)))
 			var part := 1
 			for i in range(0, shelf.mangas.size(), per):
 				var chunk: Array = shelf.mangas.slice(i, i + per)
-				pieces.append({"title": "%s (%d)" % [shelf.name, part], "mangas": chunk, "columns": Bookcase.capacity_columns(chunk)})
+				pieces.append({"title": "%s (%d)" % [shelf.name, part], "id": int(shelf.get("id", 0)), "mangas": chunk, "columns": Bookcase.capacity_columns(chunk)})
 				part += 1
 	var total := 0.0
 	for p in pieces:
@@ -227,7 +228,9 @@ func _place_cases(pieces: Array) -> void:
 func _add_case(p: Dictionary, pos: Vector3, face: float) -> void:
 	var bc := Bookcase.new()
 	bc.title = p.title
-	bc.mangas = p.mangas
+	bc.category_id = int(p.get("id", 0))
+	# Its own list: books moved between cases change it.
+	bc.mangas = (p.mangas as Array).duplicate()
 	bc.columns = p.columns
 	bc.position = pos
 	bc.rotation.y = face
@@ -242,7 +245,9 @@ func _fill_shelves() -> void:
 	var gen := _generation
 	var queue: Array = []
 	for bc in cases:
-		queue.append_array(bc.slots())
+		for slot in bc.slots():
+			slot.append(bc)
+			queue.append(slot)
 	Diag.log("room %.1f m, %d bookcases, placing %d books" % [size, cases.size(), queue.size()])
 	var made := 0
 	var prev: Book = null
@@ -252,6 +257,8 @@ func _fill_shelves() -> void:
 			return  # the room was rebuilt meanwhile
 		var book := Book.new()
 		book.setup(slot[0], slot[1], slot[2])
+		book.shelf_case = slot[3]
+		(slot[3] as Bookcase).books.append(book)
 		if prev != null and not bool(slot[2].front):
 			book.shelf_prev = prev
 			prev.shelf_next = book
@@ -299,3 +306,93 @@ func apply_lighting(preset: String) -> void:
 func _set_ceiling(energy: float) -> void:
 	for l in _ceiling_lights:
 		l.light_energy = energy
+
+
+## The bookcase at this point, or null.
+func case_at(global_point: Vector3) -> Bookcase:
+	for bc in cases:
+		if is_instance_valid(bc) and bc.holds_point(global_point):
+			return bc
+	return null
+
+
+## A book let go at a bookcase goes on it. Put on another category's
+## bookcase, the series moves to that category on the server too. Returns
+## false when the book wasn't let go at a bookcase.
+func try_reshelve(book: Book) -> bool:
+	var target := case_at(book.global_position)
+	var source := book.shelf_case as Bookcase
+	if target == null or source == null or not is_instance_valid(source):
+		return false
+	if target == source or target.category_id == source.category_id:
+		book.return_to_shelf()
+		return true
+	for b in target.books:
+		if int(b.manga.id) == int(book.manga.id):
+			target.flash("Already on %s" % target.title)
+			book.return_to_shelf()
+			return true
+	_move_book(book, source, target)
+	return true
+
+
+func _move_book(book: Book, source: Bookcase, target: Bookcase) -> void:
+	var m := book.manga
+	var fits := target.has_room_for(m)
+	if fits:
+		_shift(book, source, target)
+	else:
+		book.return_to_shelf()
+	target.flash("Moving to %s..." % target.title)
+	var res := await Api.move_manga(int(m.id), source.category_id, target.category_id)
+	if not res.error.is_empty():
+		Diag.log("move to '%s' failed: %s" % [target.title, res.error])
+		if fits and is_instance_valid(book) and is_instance_valid(source) and is_instance_valid(target) and book.shelf_case == target:
+			# Back where it was (and back to the shelf, unless it has been
+			# picked up or dropped since).
+			_shift(book, target, source, book.state == Book.State.SHELVED or book.state == Book.State.RETURNING)
+		if is_instance_valid(target):
+			target.flash("Couldn't move it: %s" % res.error)
+		return
+	Diag.log("moved '%s' to '%s'" % [str(m.get("title", "")), target.title])
+	Library.recategorize(m, res.categories)
+	if is_instance_valid(target):
+		target.flash("Moved to %s" % target.title)
+	if not fits:
+		# No room on that bookcase: lay the room out again.
+		build(Library.shelves)
+
+
+## Take a book off one bookcase and put it at the end of another; the books
+## left behind close up the gap.
+func _shift(book: Book, from: Bookcase, to: Bookcase, send_home := true) -> void:
+	var i := from.books.find(book)
+	if i >= 0:
+		from.books.remove_at(i)
+		from.mangas.remove_at(i)
+	to.books.append(book)
+	to.mangas.append(book.manga)
+	book.shelf_case = to
+	_reslot(from)
+	_reslot(to)
+	from.update_count()
+	to.update_count()
+	if send_home:
+		book.return_to_shelf()
+
+
+## Give each book on a bookcase its slot again after the list changed.
+func _reslot(bc: Bookcase) -> void:
+	var slots := bc.slots()
+	for b in bc.books:
+		b.shelf_prev = null
+		b.shelf_next = null
+	var prev: Book = null
+	for i in mini(slots.size(), bc.books.size()):
+		var b := bc.books[i]
+		if prev != null and not bool(slots[i][2].front):
+			b.shelf_prev = prev
+			prev.shelf_next = b
+		prev = b
+	for i in mini(slots.size(), bc.books.size()):
+		bc.books[i].relocate(slots[i][1], slots[i][2])
