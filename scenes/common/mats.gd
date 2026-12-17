@@ -132,6 +132,34 @@ static func contact_shadow(parent: Node3D, size: Vector2, pos: Vector3, round: b
 	return mi
 
 
+## A woven rug (assets/textures/rugs/<name>.jpg, drawn by tools/make_rugs.py)
+## lying on the floor centred at `pos`, `size` metres across (3:2).
+## A thin pile under the patterned top gives it an edge; the top sits 2 mm
+## above the pile so the two never flicker.
+static func rug(parent: Node3D, name: String, size: Vector2, pos: Vector3, edge: Color) -> Node3D:
+	var root := Node3D.new()
+	root.name = "Rug"
+	root.position = pos
+	parent.add_child(root)
+	box(root, Vector3(size.x - 0.004, 0.01, size.y - 0.004), Vector3(0, 0.005, 0), lit(edge, 1.0))
+	var key := "rug:" + name
+	if not _cache.has(key):
+		var m := StandardMaterial3D.new()
+		m.albedo_texture = load("res://assets/textures/rugs/%s.jpg" % name)
+		m.roughness = 1.0
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		_cache[key] = m
+	var top := MeshInstance3D.new()
+	top.name = "Top"
+	var q := PlaneMesh.new()
+	q.size = size
+	top.mesh = q
+	top.material_override = _cache[key]
+	top.position = Vector3(0, 0.012, 0)
+	root.add_child(top)
+	return root
+
+
 ## A Poly Haven model from assets/models/<name>, standing on y = 0 under
 ## `parent` at `pos`, turned `yaw` radians. Things that stand on something
 ## get a contact shadow under them (`grounded` false for hanging things).

@@ -46,9 +46,10 @@ func add(material: Material, size: Vector3, pos: Vector3, basis: Basis = Basis.I
 				var p: Vector3 = n * h[axis] + ua * h[a] * c.x + vb * h[b] * c.y
 				corners.append(p)
 				uvs.append(Vector2(p[a] + pos[a], -(p[b] + pos[b])))
-			# Wind the face so it's seen from outside.
+			# Wind the face clockwise as seen from outside (Godot's front
+			# faces are clockwise), so the outside is drawn, not the inside.
 			var order: Array[int] = [0, 1, 2, 0, 2, 3]
-			if (ua.cross(vb)).dot(n) < 0.0:
+			if (ua.cross(vb)).dot(n) > 0.0:
 				order = [0, 2, 1, 0, 3, 2]
 			var wn := (basis * n).normalized()
 			for i in order:

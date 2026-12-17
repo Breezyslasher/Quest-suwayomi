@@ -219,16 +219,8 @@ func _build_shell() -> void:
 
 func _build_furniture() -> void:
 	var s := size
-	# A rug in the middle: a plain border round a patterned middle.
-	# One thickness throughout (the border is a frame round the middle, not a
-	# layer under it), so no two surfaces lie close enough to flicker.
-	var slabs := Slabs.new()
-	var border := Mats.pbr("dark_wood", 0.8, Color(0.25, 0.12, 0.1))
-	slabs.add(Mats.pbr("quatrefoil_jacquard_fabric", 0.45, Color(1.25, 1.05, 0.9), 1.6), Vector3(2.8, 0.018, 1.8), Vector3(0, 0.009, 0.1))
-	for side: float in [-1.0, 1.0]:
-		slabs.add(border, Vector3(3.2, 0.018, 0.2), Vector3(0, 0.009, 0.1 + side * 1.0))
-		slabs.add(border, Vector3(0.2, 0.018, 1.8), Vector3(side * 1.5, 0.009, 0.1))
-	slabs.build(_static, "Rug")
+	# A woven medallion rug in the middle (one patterned top, no stacked layers).
+	Mats.rug(_static, "red", Vector2(3.3, 2.2), Vector3(0, 0, 0.1), Color(0.11, 0.12, 0.2))
 	# Reading chair and footstool, front-right, facing into the room.
 	var chair_at := Vector3(s / 2.0 - 1.3, 0, s / 2.0 - 1.4)
 	# Models face +Z: turn it to look across the room.

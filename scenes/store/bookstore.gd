@@ -387,19 +387,7 @@ func _build_room() -> void:
 			light.omni_attenuation = 1.0
 			add_child(light)
 	# A rug with a border.
-	var rug := Slabs.new()
-	var rim := Mats.lit(Color(0.12, 0.22, 0.2), 1.0)
-	rug.add(Mats.lit(Color(0.2, 0.36, 0.32), 1.0), Vector3(3.3, 0.018, 2.3), Vector3(0, 0.009, 0.6))
-	for side: float in [-1.0, 1.0]:
-		rug.add(rim, Vector3(3.6, 0.018, 0.15), Vector3(0, 0.009, 0.6 + side * 1.225))
-		rug.add(rim, Vector3(0.15, 0.018, 2.3), Vector3(side * 1.725, 0.009, 0.6))
-	rug.build(self, "Rug")
-	# Shelves of stock along the side walls and either side of the bestsellers.
-	# (Side cases stop short of the back corners, clear of the cases there.)
-	_stock_case(Vector3(-w / 2.0 + 0.06, 0, -0.7), PI / 2.0, 6, "MANGA")
-	_stock_case(Vector3(w / 2.0 - 0.06, 0, -1.1), -PI / 2.0, 5, "MANHWA · MANHUA")
-	_stock_case(Vector3(-2.65, 0, -d / 2.0 + 0.06), 0.0, 2, "")
-	_stock_case(Vector3(2.65, 0, -d / 2.0 + 0.06), 0.0, 2, "")
+	Mats.rug(self, "green", Vector2(3.6, 2.4), Vector3(0, 0, 0.6), Color(0.4, 0.12, 0.12))
 	# A reading nook by the door, a clock and plants.
 	var sofa := Mats.model(self, "sofa_02", Vector3(w / 2.0 - 0.48, 0, 2.75), -PI / 2.0)
 	Mats.collider(sofa, Vector3(1.8, 0.7, 0.8), Vector3(0, 0.35, 0), 1)
@@ -435,84 +423,6 @@ static func _wood() -> StandardMaterial3D:
 static var _stock_mat: StandardMaterial3D
 
 
-## Tall walnut shelving full of books (scenery: one mesh, not for sale),
-## standing with its back at `at` and facing `yaw`, `columns` wide.
-func _stock_case(at: Vector3, yaw: float, columns: int, label: String) -> void:
-	var case := Node3D.new()
-	case.name = "Stock"
-	case.position = at
-	case.rotation.y = yaw
-	add_child(case)
-	if _stock_mat == null:
-		_stock_mat = StandardMaterial3D.new()
-		_stock_mat.vertex_color_use_as_albedo = true
-		_stock_mat.roughness = 0.75
-	var col_w := 0.9
-	var panel := 0.035
-	var depth := 0.32
-	var rows := 6
-	var row_h := 0.32
-	var base := 0.1
-	var height := base + rows * row_h + 0.04
-	var width := columns * col_w + (columns + 1) * panel
-	var wood := _wood()
-	var s := Slabs.new()
-	var z0 := depth / 2.0  # the case's centre, out from the wall
-	s.add(Mats.lit(Color(0.16, 0.32, 0.27), 0.8), Vector3(width, height, 0.02), Vector3(0, height / 2.0, 0.01))
-	for c in columns + 1:
-		var x := -width / 2.0 + panel / 2.0 + c * (col_w + panel)
-		s.add(wood, Vector3(panel, height, depth), Vector3(x, height / 2.0, z0))
-		s.add(wood, Vector3(panel + 0.014, height - base, 0.016), Vector3(x, (height + base) / 2.0, depth + 0.008))
-	s.add(wood, Vector3(width, base, depth), Vector3(0, base / 2.0, z0))
-	s.add(wood, Vector3(width + 0.03, base - 0.01, 0.02), Vector3(0, (base - 0.01) / 2.0, depth + 0.01))
-	for r in rows:
-		var y := base + r * row_h
-		s.add(wood, Vector3(width - panel, 0.022, depth - 0.02), Vector3(0, y - 0.011, z0 - 0.01))
-		if r > 0:
-			s.add(wood, Vector3(width - panel, 0.024, 0.016), Vector3(0, y - 0.034, depth - 0.008))
-	var top := height
-	for st: Vector3 in [Vector3(0.02, 0.04, 0.01), Vector3(0.06, 0.03, 0.04), Vector3(0.1, 0.025, 0.07)]:
-		s.add(wood, Vector3(width + st.x, st.y, depth + st.z), Vector3(0, top + st.y / 2.0, z0 + st.z / 2.0))
-		top += st.y
-	# The stock: spines of every colour, with now and then a pile lying down.
-	var rng := RandomNumberGenerator.new()
-	rng.seed = hash(label) + columns * 7919 + int(at.x * 100.0) + int(at.z * 10.0)
-	for r in rows:
-		var y := base + r * row_h
-		for c in columns:
-			var x := -width / 2.0 + panel + c * (col_w + panel) + 0.01
-			var end := x + col_w - 0.02
-			while x < end - 0.02:
-				var hue := rng.randf()
-				var col := Color.from_hsv(hue, rng.randf_range(0.25, 0.7), rng.randf_range(0.22, 0.75))
-				if rng.randf() < 0.06 and end - x > 0.24:
-					# A pile on its side.
-					var pile_y := y
-					for i in rng.randi_range(2, 5):
-						var th := rng.randf_range(0.02, 0.035)
-						var pc := Color.from_hsv(rng.randf(), rng.randf_range(0.25, 0.7), rng.randf_range(0.22, 0.75))
-						s.add(_stock_mat, Vector3(0.2, th, 0.15), Vector3(x + 0.11, pile_y + th / 2.0, depth - 0.1), Basis.IDENTITY, pc)
-						pile_y += th
-					x += 0.24
-					continue
-				var t := rng.randf_range(0.016, 0.048)
-				if x + t > end:
-					break
-				var h := rng.randf_range(0.17, minf(0.27, row_h - 0.04))
-				var bd := rng.randf_range(0.12, 0.17)
-				s.add(_stock_mat, Vector3(t, h, bd), Vector3(x + t / 2.0, y + h / 2.0, depth - 0.02 - bd / 2.0), Basis.IDENTITY, col)
-				if rng.randf() < 0.4:
-					# A lighter band across the spine.
-					s.add(_stock_mat, Vector3(t - 0.002, h * 0.12, 0.002), Vector3(x + t / 2.0, y + h * 0.78, depth - 0.019), Basis.IDENTITY, col.lightened(0.55))
-				x += t + 0.0015
-	s.build(case, "Stock")
-	Mats.collider(case, Vector3(width, height, depth), Vector3(0, height / 2.0, z0), 1)
-	Mats.contact_shadow(case, Vector2(width, depth), Vector3(0, 0, z0))
-	if not label.is_empty():
-		var l := Mats.label(case, label, 0.0012, Color(0.16, 0.32, 0.27), Vector3(0, top + 0.16, depth / 2.0), 96)
-		l.font = Book.spine_font("edge_wrap")
-
-
 func _make_shelf(kind: String, slots: Array, restock_parent: Node3D, restock_pos: Vector3, button_size: Vector2, status_pos: Vector3, title: String) -> void:
 	var b := UIButton.make(restock_parent, "Restock " + title, button_size, restock_pos, Color(0.18, 0.36, 0.3))
 	b.pressed.connect(func() -> void: restock(kind))
@@ -534,7 +444,7 @@ func _build_wall() -> void:
 	unit.add(wood, Vector3(width, 0.58, 0.3), Vector3(0, 0.29, z + 0.15))
 	for i in 4:
 		var px := (i - 1.5) * width / 4.0
-		unit.add(wood, Vector3(width / 4.0 - 0.06, 0.4, 0.012), Vector3(px, 0.3, z + 0.306))
+		unit.add(Mats.lit(Color(0.16, 0.32, 0.27), 0.6), Vector3(width / 4.0 - 0.08, 0.38, 0.012), Vector3(px, 0.3, z + 0.306))
 	unit.add(wood, Vector3(width + 0.2, 0.03, 0.34), Vector3(0, 0.595, z + 0.17))
 	var top := top_y
 	for st: Vector3 in [Vector3(0.18, 0.05, 0.34), Vector3(0.24, 0.035, 0.38), Vector3(0.3, 0.03, 0.42)]:
