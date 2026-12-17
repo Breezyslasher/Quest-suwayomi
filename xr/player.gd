@@ -35,9 +35,11 @@ func _ready() -> void:
 
 
 func _build_xr() -> void:
+	# The rig is assembled off-tree and added in one go at the end. XR Tools
+	# only finds nodes that have an owner (as if placed in the editor), and its
+	# nodes look each other up as they enter the tree.
 	origin = XROrigin3D.new()
 	origin.name = "XROrigin3D"
-	add_child(origin)
 	var cam := XRCamera3D.new()
 	cam.name = "XRCamera3D"
 	cam.near = 0.03
@@ -63,19 +65,34 @@ func _build_xr() -> void:
 		h.aim = aim
 		h.hold = ctrl
 		hands.append(h)
-	_body = _instance(XRT + "player/player_body.tscn", origin)
 	var left: XRController3D = hands[0].controller
 	var right: XRController3D = hands[1].controller
+	# Order matters: the PlayerBody collects the movement providers (stick move,
+	# turn) once, when it's added, so they must exist first. Teleport looks the
+	# body up when it's added, so it comes after.
 	_move_direct = _instance(XRT + "functions/movement_direct.tscn", left)
 	if _move_direct != null:
 		_move_direct.set("strafe", true)
 		_move_direct.set("max_speed", 1.8)
 	_turn = _instance(XRT + "functions/movement_turn.tscn", right)
+	_body = _instance(XRT + "player/player_body.tscn", origin)
+	if _body != null:
+		# Walls and floor only: books and buttons must never block you.
+		_body.set("collision_mask", 1)
 	_teleport = _instance(XRT + "functions/function_teleport.tscn", left)
 	if _teleport != null:
 		# Click the left stick in to aim a teleport; the trigger reads pages.
 		_teleport.set("teleport_button_action", "primary_click")
 		_teleport.set("valid_teleport_mask", 1)
+	_own(origin)
+	add_child(origin)
+
+
+func _own(node: Node) -> void:
+	for child in node.get_children():
+		if child.owner == null:
+			child.owner = origin
+		_own(child)
 
 
 func _instance(path: String, parent: Node) -> Node:
