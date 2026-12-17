@@ -27,6 +27,7 @@ var _next: UIButton
 var _nsfw: UIButton
 var _home: UIButton
 var _langs: UIButton
+var _look: UIButton
 var _show_all: UIButton
 var _hide_all: UIButton
 ## Showing the Languages page instead of the stores.
@@ -42,6 +43,13 @@ func _ready() -> void:
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_langs = UIButton.make(self, "Languages", Vector2(0.14, 0.045), Vector3(0.3, 0.025, 0), Color(0.22, 0.26, 0.4))
 	_langs.pressed.connect(func() -> void: set_lang_mode(not lang_mode))
+	# How the stores look: each its own, or one look for all.
+	_look = UIButton.make(self, "", Vector2(0.2, 0.045), Vector3(-0.27, 0.025, 0), Color(0.3, 0.26, 0.4))
+	_look.pressed.connect(func() -> void:
+		var all := ["auto"] + StoreLook.LOOKS
+		Settings.store_look = all[(all.find(Settings.store_look) + 1) % all.size()]
+		Settings.save_settings()
+		_show_page())
 	_status = Mats.label(self, "", 0.0005, Color(0.75, 0.8, 0.9), Vector3(0, -0.02, 0), 40)
 	_status.width = W / 0.0005 * 0.9
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
@@ -179,6 +187,8 @@ func _turn(by: int) -> void:
 
 func _show_page() -> void:
 	_langs.text = "Done" if lang_mode else "Languages"
+	_look.text = "Look: %s" % StoreLook.NAMES.get(Settings.store_look, "Each its own")
+	_look.visible = not lang_mode
 	_nsfw.visible = not lang_mode
 	_home.visible = not lang_mode
 	_show_all.visible = lang_mode

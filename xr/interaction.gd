@@ -286,10 +286,13 @@ func _ray(h: HandInput, ignore: Book) -> Dictionary:
 
 
 func _set_hover(st: Dictionary, target: Object) -> void:
-	var prev: Object = st.hover
+	# What it pointed at may have gone since (a store rebuilt for its look).
+	var prev: Variant = st.hover
+	if not is_instance_valid(prev):
+		prev = null
 	if prev == target:
 		return
-	if prev != null and is_instance_valid(prev) and prev.has_method("set_hovered"):
+	if prev != null and prev.has_method("set_hovered"):
 		prev.call("set_hovered", false)
 	st.hover = target
 	if target != null and target.has_method("set_hovered"):

@@ -71,20 +71,46 @@ var _query_label: Label3D
 var query := ""
 ## The store's own lighting: brighter and whiter than the library at home.
 var environment: Environment
+## The store's look (StoreLook): its name, and its surfaces and colours.
+var look_name := ""
+var _look: Dictionary
+## Everything built for the look (rebuilt when the look changes).
+var _room: Node3D
 
 
 func _ready() -> void:
 	books_root = Node3D.new()
 	books_root.name = "Books"
 	add_child(books_root)
+	environment = Environment.new()
+	environment.background_mode = Environment.BG_COLOR
+	environment.background_color = Color(0.02, 0.02, 0.03)
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	_build("classic")
+	Book.drop_handlers.append(try_checkout)
+	visible = false
+
+
+## Build the store in a look (StoreLook): everything but the books.
+func _build(name: String) -> void:
+	look_name = name
+	_look = StoreLook.get_look(name)
+	if _room != null:
+		remove_child(_room)
+		_room.queue_free()
+	_room = Node3D.new()
+	_room.name = "Room"
+	add_child(_room)
+	shelves = {}
 	_build_room()
 	_build_wall()
 	_build_table()
 	_build_search()
 	_build_counter()
 	_build_exit()
-	Book.drop_handlers.append(try_checkout)
-	visible = false
+	environment.ambient_light_color = _look.ambient
+	environment.ambient_light_energy = _look.ambient_energy
 
 
 func _exit_tree() -> void:
@@ -101,6 +127,9 @@ func open_source(src: Dictionary) -> void:
 	clear()
 	_visit += 1
 	source = src
+	var want := StoreLook.pick(src)
+	if want != look_name:
+		_build(want)
 	visible = true
 	var name_text := str(src.get("name", "Bookstore"))
 	var lang := str(src.get("lang", ""))
@@ -399,19 +428,13 @@ func _note(text: String) -> void:
 func _build_room() -> void:
 	var w := ROOM_W
 	var d := ROOM_D
-	environment = Environment.new()
-	environment.background_mode = Environment.BG_COLOR
-	environment.background_color = Color(0.02, 0.02, 0.03)
-	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	environment.ambient_light_color = Color(0.92, 0.88, 0.8)
-	environment.ambient_light_energy = 0.6
-	environment.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	var L := _look
 	var slabs := Slabs.new()
 	var wood := _wood()
-	var green := Mats.lit(Color(0.16, 0.32, 0.27), 0.7)
-	slabs.add(Mats.pbr("herringbone_parquet", 1.6, Color(1.1, 1.0, 0.92)), Vector3(w, 0.1, d), Vector3(0, -0.05, 0))
-	Mats.collider(self, Vector3(w, 0.1, d), Vector3(0, -0.05, 0), 1)
-	var wall := Mats.pbr("beige_wall_001", 2.0, Color(1.25, 1.23, 1.15), 0.4)
+	var accent: Material = L.accent
+	slabs.add(L.floor, Vector3(w, 0.1, d), Vector3(0, -0.05, 0))
+	Mats.collider(_room, Vector3(w, 0.1, d), Vector3(0, -0.05, 0), 1)
+	var dado_h: float = L.dado_h
 	for spec in [
 		[d, Vector3(0, 0, -d / 2.0), Vector3(0, 0, 1), Basis.IDENTITY],
 		[d, Vector3(0, 0, d / 2.0), Vector3(0, 0, -1), Basis.IDENTITY],
@@ -423,63 +446,62 @@ func _build_room() -> void:
 		var into: Vector3 = spec[2]
 		var turn: Basis = spec[3]
 		var centre := at - into * 0.05 + Vector3(0, WALL_H / 2.0, 0)
-		slabs.add(wall, Vector3(length, WALL_H, 0.1), centre, turn)
-		Mats.collider(self, (turn * Vector3(length, WALL_H, 0.1)).abs(), centre, 1)
-		# Shop green below a walnut rail, a skirting board, crown moulding.
-		slabs.add(green, Vector3(length, 0.5, 0.02), at + into * 0.01 + Vector3(0, 0.25, 0), turn)
+		slabs.add(L.wall, Vector3(length, WALL_H, 0.1), centre, turn)
+		Mats.collider(_room, (turn * Vector3(length, WALL_H, 0.1)).abs(), centre, 1)
+		# A dado below a rail (if the look has one), a skirting board,
+		# crown moulding.
+		if L.dado != null:
+			slabs.add(L.dado, Vector3(length, dado_h, 0.02), at + into * 0.01 + Vector3(0, dado_h / 2.0, 0), turn)
+			slabs.add(wood, Vector3(length, 0.045, 0.045), at + into * 0.0225 + Vector3(0, dado_h + 0.02, 0), turn)
 		slabs.add(wood, Vector3(length, 0.12, 0.03), at + into * 0.015 + Vector3(0, 0.06, 0), turn)
-		slabs.add(wood, Vector3(length, 0.045, 0.045), at + into * 0.0225 + Vector3(0, 0.52, 0), turn)
 		slabs.add(wood, Vector3(length, 0.1, 0.03), at + into * 0.015 + Vector3(0, WALL_H - 0.05, 0), turn)
 		slabs.add(wood, Vector3(length, 0.04, 0.06), at + into * 0.03 + Vector3(0, WALL_H - 0.02, 0), turn)
-	slabs.add(Mats.lit(Color(0.95, 0.94, 0.91), 1.0), Vector3(w, 0.1, d), Vector3(0, WALL_H + 0.05, 0))
+	slabs.add(L.ceiling, Vector3(w, 0.1, d), Vector3(0, WALL_H + 0.05, 0))
 	# The entrance: glass doors in a moulded frame.
 	var fz := d / 2.0
 	slabs.add(wood, Vector3(2.1, 0.14, 0.08), Vector3(0, 2.37, fz - 0.04))
 	for side: float in [-1.0, 1.0]:
 		slabs.add(wood, Vector3(0.12, 2.3, 0.08), Vector3(side * 0.99, 1.15, fz - 0.04))
-		slabs.add(green, Vector3(0.88, 2.2, 0.04), Vector3(side * 0.465, 1.1, fz - 0.04))
-	slabs.build(self, "Room")
+		slabs.add(accent, Vector3(0.88, 2.2, 0.04), Vector3(side * 0.465, 1.1, fz - 0.04))
+	slabs.build(_room, "Room")
 	var glass := Mats.lit(Color(0.55, 0.7, 0.75), 0.1, 0.3)
 	for side: float in [-1.0, 1.0]:
-		Mats.box(self, Vector3(0.68, 1.9, 0.02), Vector3(side * 0.465, 1.15, fz - 0.065), glass)
-	Mats.model(self, "wall_clock", Vector3(0, 2.75, fz - 0.03), PI, 1.0, false)
-	# Pendant lights.
+		Mats.box(_room, Vector3(0.68, 1.9, 0.02), Vector3(side * 0.465, 1.15, fz - 0.065), glass)
+	Mats.model(_room, "wall_clock", Vector3(0, 2.75, fz - 0.03), PI, 1.0, false)
+	# Ceiling lights.
 	for lx in [-w / 4.0, w / 4.0]:
 		for lz in [-d / 4.0, d / 4.0]:
-			Mats.model(self, "modern_ceiling_lamp_01", Vector3(lx, WALL_H - 1.17, lz), 0.0, 1.0, false)
+			if str(L.lamp) == "paper":
+				StoreLook.paper_lantern(_room, Vector3(lx, WALL_H + float(L.lamp_y), lz), WALL_H, Color(1.0, 0.95, 0.88))
+			else:
+				Mats.model(_room, str(L.lamp), Vector3(lx, WALL_H + float(L.lamp_y), lz), 0.0, 1.0, false)
 			var light := OmniLight3D.new()
-			light.position = Vector3(lx, WALL_H - 1.05, lz)
-			light.light_color = Color(1.0, 0.94, 0.85)
-			light.light_energy = 1.3
+			light.position = Vector3(lx, WALL_H + float(L.light_y), lz)
+			light.light_color = L.light
+			light.light_energy = L.light_energy
 			light.omni_range = w * 0.7
 			light.omni_attenuation = 1.0
-			add_child(light)
-	# A rug with a border.
-	Mats.rug(self, "green", Vector2(3.6, 2.4), Vector3(0, 0, 0.6), Color(0.4, 0.12, 0.12))
-	# A reading nook by the door, a clock and plants.
-	var sofa := Mats.model(self, "sofa_02", Vector3(w / 2.0 - 0.48, 0, 2.75), -PI / 2.0)
-	Mats.collider(sofa, Vector3(1.8, 0.7, 0.8), Vector3(0, 0.35, 0), 1)
-	var side_table := Mats.model(self, "round_wooden_table_02", Vector3(w / 2.0 - 0.5, 0, 1.45), 0.0, 0.75)
-	Mats.collider(side_table, Vector3(0.8, 0.75, 0.8), Vector3(0, 0.37, 0), 1)
-	Mats.model(self, "potted_plant_04", Vector3(w / 2.0 - 0.5, 0.56, 1.45), 0.4)
-	var clock := Mats.model(self, "vintage_grandfather_clock_01", Vector3(w / 2.0 - 0.42, 0, -d / 2.0 + 0.3), -0.4)
-	Mats.collider(clock, Vector3(0.62, 2.2, 0.42), Vector3(0, 1.1, 0), 1)
-	for c: Vector3 in [Vector3(-2.0, 0, d / 2.0 - 0.5)]:
-		var plant := Mats.model(self, "potted_plant_02", c, c.x)
-		Mats.collider(plant, Vector3(0.6, 0.8, 0.6), Vector3(0, 0.4, 0), 1)
+			_room.add_child(light)
+	if not (L.rug as Array).is_empty():
+		Mats.rug(_room, str(L.rug[0]), Vector2(3.6, 2.4), Vector3(0, 0, 0.6), L.rug[1])
+	StoreLook.decorate(_room, L, w, d, WALL_H)
 
 	# The store's name over the back wall, on a framed board.
 	var sign := Slabs.new()
 	var bw := ROOM_W - 1.2
-	sign.add(Mats.lit(Color(0.12, 0.26, 0.22), 0.6), Vector3(bw - 0.06, 0.56, 0.05), Vector3(0, 2.72, -d / 2.0 + 0.035))
-	for side: float in [-1.0, 1.0]:
-		sign.add(wood, Vector3(bw, 0.05, 0.07), Vector3(0, 2.72 + side * 0.28, -d / 2.0 + 0.045))
-		sign.add(wood, Vector3(0.05, 0.61, 0.07), Vector3(side * (bw / 2.0 - 0.025), 2.72, -d / 2.0 + 0.045))
-	sign.build(self, "SignBoard")
-	_name_sign = Mats.label(self, "", 0.0032, Color(1.0, 0.93, 0.75), Vector3(0, 2.8, -d / 2.0 + 0.065), 128)
+	if L.name != "comic":  # the comic shop's name goes on its starburst
+		sign.add(L.sign, Vector3(bw - 0.06, 0.56, 0.05), Vector3(0, 2.72, -d / 2.0 + 0.035))
+		for side: float in [-1.0, 1.0]:
+			sign.add(wood, Vector3(bw, 0.05, 0.07), Vector3(0, 2.72 + side * 0.28, -d / 2.0 + 0.045))
+			sign.add(wood, Vector3(0.05, 0.61, 0.07), Vector3(side * (bw / 2.0 - 0.025), 2.72, -d / 2.0 + 0.045))
+		sign.build(_room, "SignBoard")
+	_name_sign = Mats.label(_room, "", 0.0032, L.sign_text, Vector3(0, 2.8, -d / 2.0 + 0.065), 128)
 	_name_sign.font = Book.spine_font("edge_wrap")
 	_name_sign.name = "StoreName"
-	_lang_sign = Mats.label(self, "", 0.0011, Color(0.85, 0.9, 0.85), Vector3(0, 2.52, -d / 2.0 + 0.065), 64)
+	if L.name == "comic":
+		_name_sign.outline_size = 24
+		_name_sign.outline_modulate = Color(0.07, 0.07, 0.08)
+	_lang_sign = Mats.label(_room, "", 0.0011, (L.sign_text as Color).darkened(0.1), Vector3(0, 2.52, -d / 2.0 + 0.065), 64)
 	_lang_sign.font = Book.spine_font("edge_wrap")
 
 
@@ -487,25 +509,25 @@ func _build_room() -> void:
 func _title_board(parent: Node3D, text: String, base: Vector3, width: float) -> void:
 	var b := Slabs.new()
 	var h := 0.2
-	b.add(Mats.lit(Color(0.12, 0.26, 0.22), 0.6), Vector3(width - 0.04, h - 0.04, 0.03), base + Vector3(0, h / 2.0, 0))
+	b.add(_look.sign, Vector3(width - 0.04, h - 0.04, 0.03), base + Vector3(0, h / 2.0, 0))
 	for side: float in [-1.0, 1.0]:
 		b.add(_wood(), Vector3(width, 0.025, 0.045), base + Vector3(0, h / 2.0 + side * (h / 2.0 - 0.0125), 0.004))
 		b.add(_wood(), Vector3(0.025, h, 0.045), base + Vector3(side * (width / 2.0 - 0.0125), h / 2.0, 0.004))
 	b.build(parent, "TitleBoard")
-	var l := Mats.label(parent, text, 0.0011, Color(0.98, 0.85, 0.45), base + Vector3(0, h / 2.0, 0.018), 96)
+	var l := Mats.label(parent, text, 0.0011, _look.title_text, base + Vector3(0, h / 2.0, 0.018), 96)
 	l.font = Book.spine_font("edge_wrap")
 
 
-## The store's woodwork.
-static func _wood() -> StandardMaterial3D:
-	return Mats.pbr("walnut_veneer", 1.0, Color(0.85, 0.75, 0.68))
+## The store's woodwork (its look's trim).
+func _wood() -> Material:
+	return _look.trim
 
 
 static var _stock_mat: StandardMaterial3D
 
 
 func _make_shelf(kind: String, slots: Array, restock_parent: Node3D, restock_pos: Vector3, button_size: Vector2, status_pos: Vector3, title: String) -> void:
-	var b := UIButton.make(restock_parent, "Restock " + title, button_size, restock_pos, Color(0.18, 0.36, 0.3))
+	var b := UIButton.make(restock_parent, "Restock " + title, button_size, restock_pos, _look.button)
 	b.pressed.connect(func() -> void: restock(kind))
 	var status := Mats.label(restock_parent, "", 0.0006, Color(0.85, 0.88, 0.8), status_pos, 48)
 	shelves[kind] = {"buffer": [], "offset": 0, "page": 0, "has_next": true, "books": [], "slots": slots, "status": status, "busy": false, "restock": b, "query": ""}
@@ -519,13 +541,13 @@ func _build_wall() -> void:
 	var unit := Slabs.new()
 	var top_y := 2.06
 	# Green back, walnut posts and cornice, a cupboard base under the ledges.
-	unit.add(Mats.lit(Color(0.2, 0.36, 0.3), 0.8), Vector3(width, top_y - 0.58, 0.03), Vector3(0, (top_y + 0.58) / 2.0, z + 0.015))
+	unit.add(_look.back, Vector3(width, top_y - 0.58, 0.03), Vector3(0, (top_y + 0.58) / 2.0, z + 0.015))
 	for side: float in [-1.0, 1.0]:
 		unit.add(wood, Vector3(0.08, top_y, 0.32), Vector3(side * (width / 2.0 + 0.04), top_y / 2.0, z + 0.16))
 	unit.add(wood, Vector3(width, 0.58, 0.3), Vector3(0, 0.29, z + 0.15))
 	for i in 4:
 		var px := (i - 1.5) * width / 4.0
-		unit.add(Mats.lit(Color(0.16, 0.32, 0.27), 0.6), Vector3(width / 4.0 - 0.08, 0.38, 0.012), Vector3(px, 0.3, z + 0.306))
+		unit.add(_look.accent, Vector3(width / 4.0 - 0.08, 0.38, 0.012), Vector3(px, 0.3, z + 0.306))
 	unit.add(wood, Vector3(width + 0.2, 0.03, 0.34), Vector3(0, 0.595, z + 0.17))
 	var top := top_y
 	for st: Vector3 in [Vector3(0.18, 0.05, 0.34), Vector3(0.24, 0.035, 0.38), Vector3(0.3, 0.03, 0.42)]:
@@ -534,12 +556,12 @@ func _build_wall() -> void:
 	for ly in LEDGES:
 		unit.add(wood, Vector3(width, 0.025, 0.1), Vector3(0, ly - 0.0125, z + 0.05))
 		unit.add(wood, Vector3(width, 0.03, 0.01), Vector3(0, ly + 0.003, z + 0.105))
-		Mats.collider(self, Vector3(width, 0.025, 0.1), Vector3(0, ly - 0.0125, z + 0.05), 1)
-	unit.build(self, "Bestsellers")
-	Mats.contact_shadow(self, Vector2(width + 0.16, 0.32), Vector3(0, 0, z + 0.16))
-	Mats.collider(self, Vector3(width, 0.6, 0.3), Vector3(0, 0.3, z + 0.15), 1)
+		Mats.collider(_room, Vector3(width, 0.025, 0.1), Vector3(0, ly - 0.0125, z + 0.05), 1)
+	unit.build(_room, "Bestsellers")
+	Mats.contact_shadow(_room, Vector2(width + 0.16, 0.32), Vector3(0, 0, z + 0.16))
+	Mats.collider(_room, Vector3(width, 0.6, 0.3), Vector3(0, 0.3, z + 0.15), 1)
 	# The title on a board standing on the cornice, clear of the books.
-	_title_board(self, "BESTSELLERS", Vector3(0, top, z + 0.26), 1.4)
+	_title_board(_room, "BESTSELLERS", Vector3(0, top, z + 0.26), 1.4)
 	var slots: Array = []
 	var lean := Basis(Vector3.RIGHT, -LEAN)
 	for row in WALL_ROWS:
@@ -561,7 +583,7 @@ func _build_table() -> void:
 	var table := Node3D.new()
 	table.name = "NewArrivals"
 	table.position = TABLE_POS
-	add_child(table)
+	_room.add_child(table)
 	var size := Vector2(TABLE_COLS * 0.165 + 0.16, TABLE_ROWS * 0.22 + 0.2)
 	var wood := _wood()
 	var t := Slabs.new()
@@ -596,8 +618,8 @@ func _build_table() -> void:
 	card.position = Vector3(0, TABLE_TOP + 0.13, -size.y / 2.0 + 0.02)
 	card.rotation.x = -0.15
 	table.add_child(card)
-	Mats.box(card, Vector3(0.62, 0.24, 0.015), Vector3(0, 0, -0.01), Mats.lit(Color(0.16, 0.32, 0.27), 0.6))
-	var title := Mats.label(card, "NEW ARRIVALS", 0.0007, Color(1.0, 0.93, 0.75), Vector3(0, 0.065, 0.0), 96)
+	Mats.box(card, Vector3(0.62, 0.24, 0.015), Vector3(0, 0, -0.01), _look.accent)
+	var title := Mats.label(card, "NEW ARRIVALS", 0.0007, _look.sign_text, Vector3(0, 0.065, 0.0), 96)
 	title.font = Book.spine_font("edge_wrap")
 	var slots: Array = []
 	# Cover up, the top of the book away from you.
@@ -620,18 +642,18 @@ func _build_search() -> void:
 	wall.name = "SearchWall"
 	wall.position = Vector3(-ROOM_W / 2.0, 0, SEARCH_Z)
 	wall.rotation.y = PI / 2.0  # its front (+Z) faces into the room
-	add_child(wall)
+	_room.add_child(wall)
 	var width := SEARCH_COLS * WALL_PITCH + 0.16
 	var wood := _wood()
 	var unit := Slabs.new()
 	var top_y := 1.98
 	var base_h := 0.45
-	unit.add(Mats.lit(Color(0.2, 0.36, 0.3), 0.8), Vector3(width, top_y - base_h, 0.03), Vector3(0, (top_y + base_h) / 2.0, 0.015))
+	unit.add(_look.back, Vector3(width, top_y - base_h, 0.03), Vector3(0, (top_y + base_h) / 2.0, 0.015))
 	for side: float in [-1.0, 1.0]:
 		unit.add(wood, Vector3(0.08, top_y, 0.32), Vector3(side * (width / 2.0 + 0.04), top_y / 2.0, 0.16))
 	unit.add(wood, Vector3(width, base_h, 0.3), Vector3(0, base_h / 2.0, 0.15))
 	for i in 2:
-		unit.add(Mats.lit(Color(0.16, 0.32, 0.27), 0.6), Vector3(width / 2.0 - 0.08, base_h - 0.16, 0.012), Vector3((i - 0.5) * width / 2.0, base_h / 2.0, 0.306))
+		unit.add(_look.accent, Vector3(width / 2.0 - 0.08, base_h - 0.16, 0.012), Vector3((i - 0.5) * width / 2.0, base_h / 2.0, 0.306))
 	unit.add(wood, Vector3(width + 0.2, 0.03, 0.34), Vector3(0, base_h + 0.015, 0.17))
 	var top := top_y
 	for st: Vector3 in [Vector3(0.18, 0.05, 0.34), Vector3(0.24, 0.035, 0.38), Vector3(0.3, 0.03, 0.42)]:
@@ -670,7 +692,7 @@ func _build_search() -> void:
 	stand.name = "Catalogue"
 	stand.position = Vector3(-ROOM_W / 2.0 + 0.75, 0, SEARCH_Z + width / 2.0 + 0.75)
 	stand.rotation.y = deg_to_rad(65)  # facing the room, turned towards the results
-	add_child(stand)
+	_room.add_child(stand)
 	var post := Slabs.new()
 	post.add(wood, Vector3(0.4, 0.04, 0.3), Vector3(0, 0.02, 0))
 	post.add(wood, Vector3(0.12, 0.9, 0.12), Vector3(0, 0.47, 0))
@@ -711,10 +733,10 @@ func _build_counter() -> void:
 	_counter = Node3D.new()
 	_counter.name = "Register"
 	_counter.position = COUNTER_POS
-	add_child(_counter)
+	_room.add_child(_counter)
 	var wood := _wood()
 	var c := Slabs.new()
-	var green := Mats.lit(Color(0.16, 0.32, 0.27), 0.5)
+	var green: Material = _look.accent
 	# Recessed kick base, body, panelled front (the -X side, facing you),
 	# a top with an overhang and a green leather inlay.
 	c.add(Mats.lit(Color(0.1, 0.07, 0.05), 0.8), Vector3(0.62, 0.1, 1.92), Vector3(0.02, 0.05, 0))
@@ -740,12 +762,12 @@ func _build_counter() -> void:
 	sign.rotation.y = -PI / 2.0
 	_counter.add_child(sign)
 	var frame := Slabs.new()
-	frame.add(Mats.lit(Color(0.16, 0.32, 0.27), 0.6), Vector3(1.26, 0.3, 0.04), Vector3(0, 0, -0.02))
+	frame.add(_look.accent, Vector3(1.26, 0.3, 0.04), Vector3(0, 0, -0.02))
 	for side: float in [-1.0, 1.0]:
 		frame.add(_wood(), Vector3(1.3, 0.03, 0.05), Vector3(0, side * 0.165, -0.015))
 		frame.add(_wood(), Vector3(0.03, 0.36, 0.05), Vector3(side * 0.65, 0, -0.015))
 	frame.build(sign, "Sign")
-	var t := Mats.label(sign, "CHECKOUT", 0.0011, Color(1.0, 0.93, 0.75), Vector3(0, 0.04, 0.002), 96)
+	var t := Mats.label(sign, "CHECKOUT", 0.0011, _look.sign_text, Vector3(0, 0.04, 0.002), 96)
 	t.font = Book.spine_font("edge_wrap")
 	Mats.label(sign, "Put a book down on the counter to buy it", 0.00045, Color(0.85, 0.9, 0.85), Vector3(0, -0.1, 0.002), 48)
 	_register_note = Mats.label(sign, "", 0.0006, Color(1.0, 0.85, 0.45), Vector3(0, -0.26, 0.04), 48)
@@ -776,8 +798,8 @@ func _build_exit() -> void:
 	stand.name = "Exit"
 	stand.position = Vector3(-1.3, 0, ROOM_D / 2.0 - 2.3)
 	stand.rotation.y = deg_to_rad(35)
-	add_child(stand)
-	var post := Mats.lit(Color(0.16, 0.32, 0.27), 0.5)
+	_room.add_child(stand)
+	var post: Material = _look.accent
 	Mats.box(stand, Vector3(0.05, 1.1, 0.05), Vector3(0, 0.55, -0.03), post)
 	var panel := Node3D.new()
 	panel.position = Vector3(0, 1.15, 0)
@@ -786,5 +808,5 @@ func _build_exit() -> void:
 	Mats.box(panel, Vector3(0.36, 0.2, 0.02), Vector3(0, 0, -0.012), Mats.lit(Color(0.09, 0.1, 0.14), 0.6))
 	var home := UIButton.make(panel, "Back to my library", Vector2(0.32, 0.06), Vector3(0, 0.04, 0), Color(0.42, 0.3, 0.22))
 	home.pressed.connect(func() -> void: home_pressed.emit())
-	var other := UIButton.make(panel, "Other stores", Vector2(0.32, 0.06), Vector3(0, -0.045, 0), Color(0.18, 0.3, 0.28))
+	var other := UIButton.make(panel, "Other stores", Vector2(0.32, 0.06), Vector3(0, -0.045, 0), _look.button)
 	other.pressed.connect(func() -> void: stores_pressed.emit())

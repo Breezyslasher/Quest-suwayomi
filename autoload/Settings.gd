@@ -39,6 +39,8 @@ var spine_style := "edge_wrap"
 var show_nsfw := false
 ## Source languages hidden from the Bookstores board (Suwayomi codes: "en", "pt-BR", "all"...).
 var hidden_langs: Array = []
+## How the bookstores look: "auto" (each its own) or one look for all (StoreLook.LOOKS).
+var store_look := "auto"
 
 
 func _ready() -> void:
@@ -99,6 +101,7 @@ func load_settings() -> void:
 	show_nsfw = bool(cfg.get_value("stores", "show_nsfw", false))
 	var hl: Variant = cfg.get_value("stores", "hidden_langs", [])
 	hidden_langs = (hl as Array).duplicate() if hl is Array else []
+	store_look = str(cfg.get_value("stores", "look", "auto"))
 	if spine_style not in SPINE_STYLES:
 		spine_style = "edge_wrap"
 
@@ -118,6 +121,7 @@ func save_settings() -> void:
 	cfg.set_value("covers", "spine_style", spine_style)
 	cfg.set_value("stores", "show_nsfw", show_nsfw)
 	cfg.set_value("stores", "hidden_langs", hidden_langs)
+	cfg.set_value("stores", "look", store_look)
 	cfg.save(PATH)
 	changed.emit()
 

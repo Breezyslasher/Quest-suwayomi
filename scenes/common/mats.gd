@@ -85,6 +85,47 @@ static func pbr(name: String, tile: float = 1.0, tint: Color = Color.WHITE, norm
 	return m
 
 
+## One image (assets/textures/<path>) tiled every `tile` metres, for Slabs
+## and Mats.box (like pbr, without normal or roughness maps).
+static func image(path: String, tile: float = 1.0, roughness: float = 0.8, tint: Color = Color.WHITE) -> StandardMaterial3D:
+	var key := "image:%s:%.3f:%.2f:%s" % [path, tile, roughness, tint.to_html()]
+	if _cache.has(key):
+		return _cache[key]
+	var m := StandardMaterial3D.new()
+	m.albedo_texture = load("res://assets/textures/" + path)
+	m.albedo_color = tint
+	m.roughness = roughness
+	m.uv1_scale = Vector3(1.0 / tile, 1.0 / tile, 1.0)
+	m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	m.set_meta("metres", true)
+	_cache[key] = m
+	return m
+
+
+## A picture on a flat panel (unshaded: murals and banners read the same
+## under any light), `size` metres, facing +Z at `pos`.
+static func picture(parent: Node3D, path: String, size: Vector2, pos: Vector3, yaw: float = 0.0, transparent: bool = false) -> MeshInstance3D:
+	var key := "picture:%s:%s" % [path, transparent]
+	if not _cache.has(key):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.albedo_texture = load("res://assets/textures/" + path)
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+		if transparent:
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA_SCISSOR
+			m.alpha_scissor_threshold = 0.5
+		_cache[key] = m
+	var mi := MeshInstance3D.new()
+	var q := QuadMesh.new()
+	q.size = size
+	mi.mesh = q
+	mi.material_override = _cache[key]
+	mi.position = pos
+	mi.rotation.y = yaw
+	parent.add_child(mi)
+	return mi
+
+
 ## A box mesh whose texture coordinates are in metres (for pbr materials).
 static func slab_mesh(size: Vector3) -> Mesh:
 	var key := "slab:%.4f:%.4f:%.4f" % [size.x, size.y, size.z]

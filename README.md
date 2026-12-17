@@ -58,7 +58,17 @@ Carry a book to another category's bookcase and let go of it gently in front of 
 
 Each source installed in your Suwayomi server is a bookstore. Press "Bookstores" on the wrist menu to open the store list, and pick one to go there. Adult (NSFW) stores are hidden until you press "Adult: shown" on that list. Many sources come in a dozen languages or more: press "Languages" to see every language your stores use and tap the ones you don't read to hide them ("Hide all" then tapping your own is quickest). The choice is saved.
 
-Every store has the same layout, with its name over the back wall:
+Every store has the same layout, with its name over the back wall, but not the same look. There are five:
+
+- **Classic:** walnut shelves, parquet and a green rug.
+- **Comic shop:** pop-art halftone walls, a checkerboard floor, comic-panel murals, a starburst behind the name, and a high table with bar stools.
+- **Tokyo manga:** marble and oak, red banners and noren over the door, paper lanterns, and a low table with stools.
+- **Modern:** concrete, white plaster, industrial lamps, LED strips and lounge chairs.
+- **Antique:** brick walls, dark wood, chandeliers, a red rug, armchairs and a grandfather clock.
+
+Each store keeps its own look (picked from its name). To see every store in one look, press "Look" on the store list until it shows the one you want; "Each its own" goes back.
+
+
 
 - **Bestsellers wall:** the source's Popular list, face-out on ledges.
 - **New Arrivals table:** its Latest list, lying cover-up. Stores without a Latest list say so on the table.
@@ -76,7 +86,7 @@ Opening a series whose chapters the server hasn't fetched yet (one you just boug
 
 The furniture (reading chair, footstool, side table, oil lamp, chandelier, painting, plants) uses CC0 models from Poly Haven. The floor, walls, ceiling, panelling and bookcases use Poly Haven PBR textures (colour, normal and roughness maps at 1k), compressed for the headset. The bookcases are built in code so they can fit any number of books. They have a plinth, a stepped cornice, a face frame and shelf aprons, and each bookcase is merged into a couple of meshes to keep draw calls low on the Quest. See `assets/CREDITS.md`; `tools/fetch_assets.py` downloads the files again.
 
-The bookstores get the same treatment: a walnut bestsellers wall, table and counter built in code, a cash register, pendant lamps, a sofa and table in the reading nook, a grandfather clock and plants. The Quest renders without real-time shadows, so soft contact shadows under furniture and bookcases keep them sitting on the floor. The woven medallion rugs are drawn by `tools/make_rugs.py`, with the Poly Haven fabric's weave baked in. Bookcases leave room in the corners so their cornices never meet.
+The bookstores get the same treatment: a bestsellers wall, table and counter built in code, a cash register, pendant lamps, a sofa and table in the reading nook, a grandfather clock and plants. The Quest renders without real-time shadows, so soft contact shadows under furniture and bookcases keep them sitting on the floor. The woven medallion rugs are drawn by `tools/make_rugs.py`, with the Poly Haven fabric's weave baked in. Bookcases leave room in the corners so their cornices never meet.
 
 ## Spine styles
 

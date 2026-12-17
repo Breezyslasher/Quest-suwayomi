@@ -33,6 +33,27 @@ MODELS = [
     "vintage_grandfather_clock_01", # back corner
     "wall_clock",                   # over the door
     "potted_plant_02",              # by the door
+    # Store looks
+    "mid_century_lounge_chair",     # modern
+    "modern_coffee_table_02",       # modern; penthouse
+    "hanging_industrial_lamp",      # modern, comic
+    "calathea_orbifolia_01",        # modern; penthouse
+    "Chandelier_03",                # antique
+    "ArmChair_01",                  # antique; suburban house
+    "wooden_lantern_01",            # Tokyo; treehouse
+    "chinese_stool",                # Tokyo
+    "bar_chair_round_01",           # comic
+    "standing_chalkboard_01",       # comic, Tokyo
+    # Library rooms
+    "sofa_03",                      # penthouse
+    "modern_arm_chair_01",          # penthouse
+    "barrel_stove",                 # treehouse
+    "throw_pillows_01",             # treehouse
+    "Lantern_01",                   # treehouse
+    "Sofa_01",                      # suburban house
+    "scandinavian_masonry_heater",  # suburban house (fireplace)
+    "CoffeeTable_01",               # suburban house
+    "street_lamp_01",               # outside the suburban house
 ]
 TEXTURES = [
     "herringbone_parquet",         # floor
@@ -41,7 +62,31 @@ TEXTURES = [
     "dark_wood",                   # bookcases, panelling, beams, frames
     "quatrefoil_jacquard_fabric",  # rug
     "walnut_veneer",               # bookstore woodwork
+    "concrete_floor_02",           # modern store floor
+    "white_plaster_02",            # modern store, penthouse, house walls
+    "oak_veneer_01",               # modern shelving, Tokyo, penthouse
+    "red_brick_03",                # antique store walls
+    "wood_floor",                  # antique store, suburban house floors
+    "marble_01",                   # penthouse floor, Tokyo store floor
+    "wooden_planks",               # treehouse walls
+    "weathered_planks",            # treehouse floor, outdoor decking
+    "bark_willow_02",              # tree trunks
+    "leafy_grass",                 # lawns
+    "forest_ground_04",            # forest floor
+    "snow_02",                     # winter ground
+    "brown_mud_leaves_01",         # autumn ground
+    "asphalt_02",                  # street
+    "wood_planks_grey",            # house siding
+    "roof_09",                     # house roofs
 ]
+# Skies seen through the windows: Poly Haven HDRIs ("pure sky", no ground),
+# their tonemapped JPG cut down to 2048x1024.
+SKIES = {
+    "day": "kloofendal_48d_partly_cloudy_puresky",
+    "overcast": "kloofendal_overcast_puresky",
+    "evening": "belfast_sunset_puresky",
+    "night": "qwantani_night_puresky",
+}
 TEXTURE_MAPS = {"Diffuse": "diff", "nor_gl": "nor_gl", "arm": "arm"}
 
 
@@ -78,6 +123,18 @@ def main():
         for key, short in TEXTURE_MAPS.items():
             jpg = files[key][RES]["jpg"]
             download(jpg["url"], os.path.join(ROOT, "textures", name, f"{short}.jpg"), jpg.get("md5"))
+    for short, name in SKIES.items():
+        out = os.path.join(ROOT, "skies", f"{short}.jpg")
+        if os.path.exists(out):
+            continue
+        print(name)
+        files = get_json(f"https://api.polyhaven.com/files/{name}")
+        tmp = out + ".full.jpg"
+        download(files["tonemapped"]["url"], tmp)
+        from PIL import Image
+        Image.open(tmp).convert("RGB").resize((2048, 1024), Image.LANCZOS).save(out, quality=88)
+        os.remove(tmp)
+        print("  ", os.path.relpath(out, ROOT))
 
 
 if __name__ == "__main__":

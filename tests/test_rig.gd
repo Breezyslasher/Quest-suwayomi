@@ -41,6 +41,7 @@ func _ready() -> void:
 	await _test_store()
 	await _test_directory()
 	await _test_corners()
+	await _test_store_looks()
 	print("%d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
 
@@ -516,3 +517,38 @@ func _test_corners() -> void:
 		home.queue_free()
 		await get_tree().process_frame
 	check(worst == 0, "bookcases never overlap, corners included")
+
+
+## Every store look builds a working store: shelves fill, search works,
+## and a store keeps the same look (by its name) in every language.
+func _test_store_looks() -> void:
+	var saved: String = Settings.store_look
+	Settings.store_look = "auto"
+	check(StoreLook.pick({"name": "MangaDex (EN)"}) == StoreLook.pick({"name": "MangaDex (JA)"}), "a store looks the same in every language")
+	var seen := {}
+	for n in ["MangaDex", "Comick", "MangaSee", "Bato", "Asura", "Webtoons", "Tapas", "MangaPlus", "Kagane", "Weeb Central"]:
+		seen[StoreLook.pick({"name": n})] = true
+	check(seen.size() >= 3, "stores get different looks (%s)" % [seen.keys()])
+	var store := BookStore.new()
+	add_child(store)
+	store.position = Vector3(0, 0, 600)
+	store.fetch_page = func(_src: String, kind: String, page: int, q: String) -> Dictionary:
+		await get_tree().process_frame
+		var out: Array = []
+		for i in 20:
+			out.append({"id": 7000 + page * 20 + i, "title": "%s %s %d" % [kind, q, i], "thumbnail": "", "description": "", "chapter_count": 0, "categories": [], "in_library": false})
+		return {"mangas": out, "has_next": false, "error": ""}
+	for look: String in StoreLook.LOOKS:
+		Settings.store_look = look
+		store.open_source({"id": "5", "name": "Look Test (EN)", "lang": "en", "latest": true})
+		for i in 6:
+			await get_tree().process_frame
+		var ok := store.look_name == look and (store.shelves.POPULAR.books as Array).size() == 20 and (store.shelves.LATEST.books as Array).size() == 18
+		store.search("x")
+		for i in 6:
+			await get_tree().process_frame
+		ok = ok and (store.shelves.SEARCH.books as Array).size() == 20 and store.environment.ambient_light_color == StoreLook.get_look(look).ambient
+		check(ok, "the %s look builds a working store" % look)
+	store.clear()
+	store.queue_free()
+	Settings.store_look = saved

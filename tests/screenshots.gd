@@ -9,7 +9,7 @@ const ROOM_FRONT := 2.2
 
 func _ready() -> void:
 	# Never hang a CI run: give up after a minute.
-	get_tree().create_timer(150.0).timeout.connect(func() -> void:
+	get_tree().create_timer(240.0).timeout.connect(func() -> void:
 		push_error("screenshots timed out")
 		get_tree().quit(1))
 	var args := OS.get_cmdline_user_args()
@@ -111,6 +111,7 @@ func _ready() -> void:
 	dir.sources = real_sources
 	dir._show_page()
 	var src: Dictionary = main.directory.visible_sources().filter(func(x: Dictionary) -> bool: return str(x.id) == "1001")[0]
+	Settings.store_look = "classic"
 	main.visit_store(src)
 	await _wait(3.0)
 	var store: BookStore = main.store
@@ -162,6 +163,21 @@ func _ready() -> void:
 	main.interaction._open(sample)
 	await _wait(4.0)
 	await _shot("12_sample")
+	main.interaction.put_away_all()
+	# Every store look: from the door, and the right-hand corner.
+	for look: String in StoreLook.LOOKS:
+		Settings.store_look = look
+		main.visit_store(src)
+		await _wait(2.5)
+		cam.global_transform = store.entrance() * Transform3D(Basis.IDENTITY, Vector3(0, 1.6, 0))
+		cam.rotation = Vector3(-0.08, 0, 0)
+		await _frames(10)
+		await _shot("13_look_%s" % look)
+		cam.global_position = store.to_global(Vector3(-1.0, 1.6, -0.5))
+		cam.look_at(store.to_global(Vector3(BookStore.ROOM_W / 2.0, 1.0, 2.2)))
+		await _frames(10)
+		await _shot("13_look_%s_nook" % look)
+	Settings.store_look = "auto"
 	get_tree().quit()
 
 
