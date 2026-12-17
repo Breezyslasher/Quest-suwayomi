@@ -1,0 +1,79 @@
+class_name WristMenu
+extends Node3D
+## A small panel on the back of the left wrist (menu button toggles it; Tab on
+## desktop, where it floats in front of you instead).
+
+signal server_pressed
+signal reload_pressed
+
+const W := 0.26
+const H := 0.3
+
+var _rtl: UIButton
+var _spread: UIButton
+var _light: UIButton
+var _move: UIButton
+var _turn: UIButton
+var _status: Label3D
+
+
+func _ready() -> void:
+	Mats.box(self, Vector3(W, H, 0.01), Vector3(0, 0, -0.008), Mats.lit(Color(0.08, 0.09, 0.12), 0.6))
+	Mats.box(self, Vector3(W, 0.004, 0.012), Vector3(0, H / 2.0 - 0.002, -0.006), Mats.glow(Color(0.95, 0.6, 0.25), 1.5))
+	var title := Mats.label(self, "Quest Suwayomi", 0.0004, Color(0.98, 0.92, 0.8), Vector3(0, H / 2.0 - 0.022, 0), 48)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status = Mats.label(self, "", 0.00028, Color(0.7, 0.75, 0.85), Vector3(0, H / 2.0 - 0.045, 0), 36)
+	_status.width = W / 0.00028 * 0.9
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+	var bw := Vector2(W * 0.45, 0.034)
+	var x := W * 0.24
+	var y := H / 2.0 - 0.085
+	var step := 0.042
+	var server := UIButton.make(self, "Server", bw, Vector3(-x, y, 0), Color(0.25, 0.3, 0.45))
+	server.pressed.connect(func() -> void: server_pressed.emit())
+	var reload := UIButton.make(self, "Reload library", bw, Vector3(x, y, 0), Color(0.2, 0.4, 0.3))
+	reload.pressed.connect(func() -> void: reload_pressed.emit())
+	_rtl = UIButton.make(self, "", bw, Vector3(-x, y - step, 0))
+	_rtl.pressed.connect(func() -> void:
+		Settings.right_to_left = not Settings.right_to_left
+		_save())
+	_spread = UIButton.make(self, "", bw, Vector3(x, y - step, 0))
+	_spread.pressed.connect(func() -> void:
+		Settings.two_page_spread = not Settings.two_page_spread
+		_save())
+	_light = UIButton.make(self, "", Vector2(W * 0.92, 0.034), Vector3(0, y - step * 2, 0))
+	_light.pressed.connect(func() -> void:
+		var presets := ["evening", "day", "lamp"]
+		Settings.lighting = presets[(presets.find(Settings.lighting) + 1) % presets.size()]
+		_save())
+	_move = UIButton.make(self, "", bw, Vector3(-x, y - step * 3, 0))
+	_move.pressed.connect(func() -> void:
+		Settings.smooth_movement = not Settings.smooth_movement
+		_save())
+	_turn = UIButton.make(self, "", bw, Vector3(x, y - step * 3, 0))
+	_turn.pressed.connect(func() -> void:
+		Settings.snap_turn = not Settings.snap_turn
+		_save())
+	var hint := Mats.label(self, "Stick on the book hand: left/right turns pages, up/down resizes.", 0.00026, Color(0.6, 0.62, 0.7), Vector3(0, y - step * 4 + 0.004, 0), 34)
+	hint.width = W / 0.00026 * 0.9
+	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	Settings.changed.connect(_refresh)
+	_refresh()
+
+
+func _save() -> void:
+	Settings.save_settings()  # emits Settings.changed
+
+
+func set_status(text: String) -> void:
+	_status.text = text
+
+
+func _refresh() -> void:
+	_rtl.text = "Right to left" if Settings.right_to_left else "Left to right"
+	_spread.text = "Two pages" if Settings.two_page_spread else "One page"
+	_light.text = "Lighting: %s" % Settings.lighting.capitalize()
+	_move.text = "Smooth move" if Settings.smooth_movement else "Teleport only"
+	_turn.text = "Snap turn" if Settings.snap_turn else "Smooth turn"
