@@ -27,6 +27,13 @@ var _ladder_wait := false
 ## Desktop: settle onto the floor below (off for staged screenshots).
 var gravity := true
 const EYE := 1.6
+## Eye height above a seat when sitting.
+const SEATED_EYE := 0.72
+## The seat you're on (null standing), and where you'll stand up.
+var seated: Seat
+var _stand_at := Transform3D()
+## Which sticks are free to move you (not turning a book's pages).
+var _stick_free := {"left": true, "right": true}
 var _desktop_cam: Camera3D
 var _yaw := 0.0
 var _pitch := 0.0
@@ -177,7 +184,8 @@ func apply_comfort() -> void:
 
 ## Stop a hand's stick from moving you while it's turning pages.
 func set_stick_locomotion(side: String, on: bool) -> void:
-	if not xr_active:
+	_stick_free[side] = on
+	if not xr_active or is_seated():
 		return
 	if side == "left" and _move_direct != null:
 		_move_direct.set("enabled", on and Settings.smooth_movement)
@@ -187,7 +195,63 @@ func set_stick_locomotion(side: String, on: bool) -> void:
 		_turn.set("enabled", on)
 
 
+## Sit down on a seat: your view goes onto it, facing the way it faces.
+## Pressing the seat you're on gets you up again.
+func sit(seat: Seat) -> void:
+	if seat == null:
+		return
+	if seated == seat:
+		stand()
+		return
+	var t := seat.sit_transform()
+	_stand_at = seat.stand_transform()
+	seated = seat
+	if xr_active:
+		# The body would fall or push out of the chair: hold it still, and
+		# walking and teleporting with it, while sitting.
+		_set_moving(false)
+		var cam := head as Node3D
+		var turn := t.basis.get_euler().y - cam.global_rotation.y
+		origin.global_transform = Transform3D(Basis(Vector3.UP, turn), Vector3.ZERO) * origin.global_transform
+		origin.global_position += (t.origin + Vector3(0, SEATED_EYE, 0)) - cam.global_position
+	else:
+		_desktop_cam.global_position = t.origin + Vector3(0, SEATED_EYE, 0)
+		_yaw = t.basis.get_euler().y
+		_pitch = -0.1
+		_desktop_cam.rotation = Vector3(_pitch, _yaw, 0)
+	_fall = 0.0
+
+
+## Get up: onto the floor in front of the seat.
+func stand() -> void:
+	if seated == null and _stand_at == Transform3D():
+		return
+	var to := _stand_at
+	place_at(to)
+
+
+func _set_moving(on: bool) -> void:
+	if _body != null:
+		_body.set("enabled", on)
+	if _move_direct != null:
+		_move_direct.set("enabled", on and Settings.smooth_movement and _stick_free.get("left", true))
+	if _teleport != null:
+		_teleport.set("enabled", on and _stick_free.get("left", true))
+	if _climb != null:
+		_climb.set("enabled", on)
+
+
+func is_seated() -> bool:
+	return seated != null or _stand_at != Transform3D()
+
+
 func place_at(t: Transform3D) -> void:
+	if is_seated():
+		# Getting up (or sent somewhere else while sitting).
+		seated = null
+		_stand_at = Transform3D()
+		if xr_active:
+			_set_moving(true)
 	if xr_active:
 		# The PlayerBody's teleport moves the play space along with the body,
 		# keeping the gap between them, so only one of the two may be moved
@@ -220,6 +284,18 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if is_seated():
+		# Walk to get up: the left stick (unless it's turning a book's
+		# pages), or WASD on the desktop. Pressing the seat again works too.
+		var moved := false
+		if xr_active:
+			moved = _stick_free.get("left", true) and not hands.is_empty() and (hands[0] as HandInput).stick().length() > 0.6
+		else:
+			moved = Input.is_physical_key_pressed(KEY_W) or Input.is_physical_key_pressed(KEY_A) \
+				or Input.is_physical_key_pressed(KEY_S) or Input.is_physical_key_pressed(KEY_D)
+		if moved:
+			stand()
+		return
 	if xr_active or _desktop_cam == null:
 		return
 	var dir := Vector3.ZERO

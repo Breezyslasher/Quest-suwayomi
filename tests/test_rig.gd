@@ -36,6 +36,20 @@ func _ready() -> void:
 	check(player.origin.global_position.distance_to(spot.origin) < 0.01, "placing the player puts the play space on the spot (got %s)" % player.origin.global_position)
 	check(body.global_position.distance_to(spot.origin) < 0.01, "and the body with it")
 	check(body != null and body.collision_mask == 1, "body only collides with walls and floor")
+	# Sitting in VR: the body holds still, the view goes onto the seat.
+	var chair := Node3D.new()
+	add_child(chair)
+	chair.name = "GreenChair_01"
+	chair.position = Vector3(2.0, 0, 3.0)
+	chair.rotation.y = PI / 2.0
+	Mats.box(chair, Vector3(0.6, 0.45, 0.6), Vector3(0, 0.225, 0), Mats.lit(Color.GRAY))
+	var vseat := Seat.add(chair)
+	player.sit(vseat)
+	var want := vseat.sit_transform().origin + Vector3(0, Player.SEATED_EYE, 0)
+	check(not bool(body.enabled) and player.head.global_position.distance_to(want) < 0.01, "VR: sitting puts your eyes over the seat, body held still (%s)" % player.head.global_position)
+	player.stand()
+	check(bool(body.enabled) and not player.is_seated(), "VR: standing up frees the body again")
+	chair.queue_free()
 	await _test_spines()
 	await _test_physics()
 	await _test_neighbours()
@@ -706,6 +720,37 @@ func _test_upstairs_shelves(home: HomeRoom, n: int) -> void:
 	home.build(orig)
 
 
+## Chairs and sofas: point and press to sit, at a seated height facing the
+## way the seat does; walk to get up, onto the floor in front of it.
+func _test_seats(home: HomeRoom, theme: String) -> void:
+	await get_tree().process_frame  # the room built before this one goes
+	var seats: Array = home.find_children("Seat", "Seat", true, false)
+	var want_seats := {"study": 2, "penthouse": 4, "treehouse": 2, "suburban": 2}
+	check(seats.size() == want_seats[theme], "%s: somewhere to sit (%d seats)" % [theme, seats.size()])
+	var odd := 0
+	for seat: Seat in seats:
+		var model := seat.get_parent() as Node3D
+		var lift := seat.sit_transform().origin.y - model.global_position.y
+		if lift < 0.25 or lift > 0.85:
+			odd += 1
+	check(odd == 0, "%s: every seat at a sitting height" % theme)
+	var p := Player.new()
+	add_child(p)
+	p.gravity = false
+	var seat: Seat = seats[0]
+	seat.press()  # no app wired up here: nothing happens
+	p.sit(seat)
+	var t := seat.sit_transform()
+	var fwd := -p.head.global_basis.z
+	var seat_fwd := (seat.get_parent() as Node3D).global_basis * Vector3(0, 0, 1)
+	check(p.is_seated() and absf(p.head.global_position.y - (t.origin.y + Player.SEATED_EYE)) < 0.01 and Vector2(fwd.x, fwd.z).normalized().dot(Vector2(seat_fwd.x, seat_fwd.z).normalized()) > 0.95, "%s: sitting down: on the seat, facing its way" % theme)
+	p.sit(seat)  # pressing it again gets you up
+	var feet := p.head.global_position - Vector3(0, Player.EYE, 0)
+	var stand := seat.stand_transform().origin
+	check(not p.is_seated() and feet.distance_to(stand) < 0.01 and absf(feet.y - (seat.get_parent() as Node3D).global_position.y) < 0.01, "%s: getting up: on the floor in front of the seat" % theme)
+	p.queue_free()
+
+
 func _test_rooms() -> void:
 	var saved := [Settings.room_theme, Settings.season]
 	var want := {"study": 2, "penthouse": 1, "treehouse": 8, "suburban": 3}
@@ -739,6 +784,8 @@ func _test_rooms() -> void:
 					if wr.intersects(Rect2(Vector2(minf(a.x, b.x), minf(a.z, b.z)), Vector2(absf(a.x - b.x), absf(a.z - b.z)))):
 						clash += 1
 			check(clash == 0, "%s (%d series): no window behind a bookcase" % [theme, n])
+			if n == 10:
+				await _test_seats(home, theme)
 			if theme == "treehouse":
 				await _test_treehouse(home, n)
 			check(home._outdoors != null and home._outdoors.kind == str(RoomTheme.data(theme).outside), "%s: its view outside" % theme)

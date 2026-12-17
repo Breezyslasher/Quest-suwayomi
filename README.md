@@ -59,6 +59,8 @@ like any PC VR app.
 | Put it back | Let go of a closed book | Release right mouse |
 | Wrist menu (server, reload, reading direction, spreads, lighting, covers, spine style, comfort) | Left menu button | Tab |
 | Move / turn | Left stick / right stick, click left stick to teleport | WASD, middle-drag to look |
+| Sit in a chair, sofa or stool | Point at the seat (it says "Sit") + trigger | Aim dot + left mouse |
+| Get up | Move the left stick, or press the seat again | WASD, or click the seat again |
 
 Reading position is saved to Suwayomi as you go, and books open where you left off.
 

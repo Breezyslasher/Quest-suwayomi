@@ -53,6 +53,7 @@ func _ready() -> void:
 		_build_desktop_overlay()
 
 	Settings.changed.connect(home.apply_settings)
+	Seat.on_sit = func(seat: Seat) -> void: player.sit(seat)
 	Library.loading_started.connect(func() -> void:
 		_show_board("Stocking the shelves...", "Fetching your library from %s" % Api.base_url())
 		wrist.set_status("Loading..."))

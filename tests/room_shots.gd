@@ -75,6 +75,13 @@ func _ready() -> void:
 			await _shot(name + "_deck")
 		for w: RoomWindow in home.windows:
 			w.press()
+		# Sitting in the first chair.
+		var seats: Array = home.find_children("Seat", "Seat", true, false)
+		if not seats.is_empty():
+			main.player.sit(seats[0])
+			await _frames(5)
+			await _shot(name + "_seated")
+			main.player.stand()
 		if run[0] == "treehouse":
 			await _treehouse(home, cam, name)
 	Settings.room_theme = "study"

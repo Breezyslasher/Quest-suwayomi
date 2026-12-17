@@ -187,7 +187,7 @@ static func decorate(room: Node3D, look: Dictionary, w: float, d: float, wall_h:
 			table.build(room, "HighTable")
 			Mats.contact_shadow(room, Vector2(0.5, 0.5), Vector3(w / 2.0 - 0.9, 0, 2.2), true, 0.4)
 			for a: float in [0.0, 2.1, 4.2]:
-				Mats.model(room, "bar_chair_round_01", Vector3(w / 2.0 - 0.9, 0, 2.2) + Vector3(sin(a), 0, cos(a)) * 0.55, a + PI)
+				Seat.add(Mats.model(room, "bar_chair_round_01", Vector3(w / 2.0 - 0.9, 0, 2.2) + Vector3(sin(a), 0, cos(a)) * 0.55, a + PI))
 			_chalkboard(room, Vector3(-2.3, 0, d / 2.0 - 1.0), 0.6, "NEW ISSUES IN!", look)
 		"tokyo":
 			# Red cloth banners either side of the bestsellers, a short noren
@@ -206,15 +206,15 @@ static func decorate(room: Node3D, look: Dictionary, w: float, d: float, wall_h:
 			Mats.contact_shadow(room, Vector2(0.9, 0.6), Vector3(w / 2.0 - 0.7, 0, 2.1), false, 0.4)
 			Mats.collider(room, Vector3(0.9, 0.4, 0.6), Vector3(w / 2.0 - 0.7, 0.2, 2.1), 1)
 			for z: float in [1.35, 2.85]:
-				Mats.model(room, "chinese_stool", Vector3(w / 2.0 - 0.7, 0, z), 0.0, 0.8)
+				Seat.add(Mats.model(room, "chinese_stool", Vector3(w / 2.0 - 0.7, 0, z), 0.0, 0.8))
 			Mats.model(room, "wooden_lantern_01", Vector3(w / 2.0 - 0.6, 0.385, 2.1))
 			_chalkboard(room, Vector3(-2.3, 0, d / 2.0 - 1.0), 0.6, "STAFF PICKS", look)
 			Mats.model(room, "potted_plant_02", Vector3(2.0, 0, d / 2.0 - 0.5), 0.7)
 		"modern":
 			# Lounge chairs round a low table, tall plants, light strips
 			# along the top of the walls.
-			Mats.model(room, "mid_century_lounge_chair", Vector3(w / 2.0 - 0.8, 0, 1.4), -PI / 2.0 - 0.4)
-			Mats.model(room, "mid_century_lounge_chair", Vector3(w / 2.0 - 0.8, 0, 3.0), -PI / 2.0 + 0.4)
+			Seat.add(Mats.model(room, "mid_century_lounge_chair", Vector3(w / 2.0 - 0.8, 0, 1.4), -PI / 2.0 - 0.4))
+			Seat.add(Mats.model(room, "mid_century_lounge_chair", Vector3(w / 2.0 - 0.8, 0, 3.0), -PI / 2.0 + 0.4))
 			Mats.model(room, "modern_coffee_table_02", Vector3(w / 2.0 - 1.9, 0, 2.2), 0.0, 0.8)
 			for c: Vector3 in [Vector3(-2.0, 0, d / 2.0 - 0.5), Vector3(w / 2.0 - 0.5, 0, -d / 2.0 + 0.5), Vector3(2.0, 0, d / 2.0 - 0.5)]:
 				Mats.model(room, "potted_plant_02", c, c.x, 1.2)
@@ -225,8 +225,8 @@ static func decorate(room: Node3D, look: Dictionary, w: float, d: float, wall_h:
 		"antique":
 			# Armchairs and a round table with an oil lamp, the grandfather
 			# clock, plants.
-			Mats.model(room, "ArmChair_01", Vector3(w / 2.0 - 0.6, 0, 2.95), -PI / 2.0 - 0.5)
-			Mats.model(room, "ArmChair_01", Vector3(w / 2.0 - 0.6, 0, 0.95), -PI / 2.0 + 0.5)
+			Seat.add(Mats.model(room, "ArmChair_01", Vector3(w / 2.0 - 0.6, 0, 2.95), -PI / 2.0 - 0.5))
+			Seat.add(Mats.model(room, "ArmChair_01", Vector3(w / 2.0 - 0.6, 0, 0.95), -PI / 2.0 + 0.5))
 			Mats.model(room, "round_wooden_table_02", Vector3(w / 2.0 - 0.55, 0, 1.95), 0.0, 0.75)
 			Mats.model(room, "vintage_oil_lamp", Vector3(w / 2.0 - 0.55, 0.56, 1.95))
 			var lamp := OmniLight3D.new()
@@ -241,6 +241,7 @@ static func decorate(room: Node3D, look: Dictionary, w: float, d: float, wall_h:
 		_:
 			# The reading nook by the door, a clock and a plant.
 			var sofa := Mats.model(room, "sofa_02", Vector3(w / 2.0 - 0.48, 0, 2.75), -PI / 2.0)
+			Seat.add(sofa)
 			Mats.collider(sofa, Vector3(1.8, 0.7, 0.8), Vector3(0, 0.35, 0), 1)
 			var side_table := Mats.model(room, "round_wooden_table_02", Vector3(w / 2.0 - 0.5, 0, 1.45), 0.0, 0.75)
 			Mats.collider(side_table, Vector3(0.8, 0.75, 0.8), Vector3(0, 0.37, 0), 1)
