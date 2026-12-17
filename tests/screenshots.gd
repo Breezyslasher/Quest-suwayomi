@@ -24,6 +24,7 @@ func _ready() -> void:
 	await _frames(40)
 	await _shot("1_room")
 	var cam0: Camera3D = main.player.head
+	main.player.gravity = false  # staged camera spots, not walking
 	var keep := cam0.global_transform
 	var rs: float = main.home.size
 	cam0.global_position = Vector3(-0.3, 1.5, rs / 2.0 - 3.2)

@@ -5,7 +5,9 @@ extends RefCounted
 ## and what is outside them (see Outdoors).
 ##   study      the original: parquet, panelling, beams, a walled garden
 ##   penthouse  marble and plaster, a glass wall onto a terrace over the city
-##   treehouse  planks and a living trunk, high in a forest, a deck by the door
+##   treehouse  two floors round a living trunk, high in a forest: the library
+##              with a stone fireplace, and up the ladder a bedroom, a den and a
+##              landing with a balcony; a deck by the door
 ##   suburban   a family house: sash windows over a street of houses
 
 const THEMES := ["study", "penthouse", "treehouse", "suburban"]
@@ -107,7 +109,6 @@ static func openings(name: String, size: float) -> Array:
 				[1, -q, 1.0, 1.0, 1.2, "casement"],
 				[1, q, 1.0, 1.0, 1.2, "casement"],
 				[1, 0.0, 0.95, 0.0, 2.1, "door"],
-				[3, -(h - 1.2), 1.0, 1.0, 1.2, "casement"],
 			]
 		"suburban":
 			return [

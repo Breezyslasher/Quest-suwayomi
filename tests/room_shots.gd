@@ -13,6 +13,7 @@ const RUNS := [
 	["penthouse", "winter", "evening"],
 	["penthouse", "summer", "lamp"],
 	["treehouse", "autumn", "day"],
+	["treehouse", "winter", "evening"],
 	["suburban", "spring", "day"],
 	["suburban", "winter", "lamp"],
 ]
@@ -34,6 +35,7 @@ func _ready() -> void:
 	await _frames(20)
 	var home: HomeRoom = main.home
 	var cam: Camera3D = main.player.head
+	main.player.gravity = false  # staged camera spots, not walking
 	for run: Array in RUNS:
 		Settings.room_theme = run[0]
 		Settings.season = run[1]
@@ -69,11 +71,34 @@ func _ready() -> void:
 			await _shot(name + "_deck")
 		for w: RoomWindow in home.windows:
 			w.press()
+		if run[0] == "treehouse":
+			await _treehouse(home, cam, name)
 	Settings.room_theme = "study"
 	Settings.season = "auto"
 	Settings.lighting = "evening"
 	Settings.save_settings()
 	get_tree().quit()
+
+
+## The fireplace, the ladder, each room upstairs, and the house from outside.
+func _treehouse(home: HomeRoom, cam: Camera3D, name: String) -> void:
+	var h := home.size / 2.0
+	var u := HomeRoom.UPPER_Y
+	var views := {
+		"fire": [Vector3(-0.6, 1.5, h - 1.0), Vector3(h, 0.9, h - 1.4)],
+		"ladder": [Vector3(0.8, 1.6, h - 0.6), Vector3(-h, 2.0, h - 1.7)],
+		"bedroom": [Vector3(h - 0.6, u + 1.6, -0.5), Vector3(0, u + 0.7, -h + 0.5)],
+		"bedroom2": [Vector3(-h + 0.8, u + 1.6, -h + 0.6), Vector3(h, u + 1.0, -0.2)],
+		"den": [Vector3(0.5, u + 1.6, h - 0.4), Vector3(h, u + 0.7, 0.3)],
+		"landing": [Vector3(-0.5, u + 1.6, 0.4), Vector3(-h, u + 0.6, h - 1.2)],
+		"house": [Vector3(6.5, 4.5, h + 7.0), Vector3(0, 2.6, 0)],
+	}
+	for k: String in views:
+		var v: Array = views[k]
+		cam.global_position = v[0]
+		cam.look_at(v[1])
+		await _frames(6)
+		await _shot("%s_%s" % [name, k])
 
 
 func _frames(n: int) -> void:

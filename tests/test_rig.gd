@@ -24,6 +24,8 @@ func _ready() -> void:
 	var providers: Array = body._movement_providers if body != null else []
 	check(providers.has(player._move_direct), "body knows stick movement")
 	check(providers.has(player._turn), "body knows turning")
+	check(player._climb != null and providers.has(player._climb), "body knows climbing")
+	check(player._pickups.size() == 2 and player._pickups.all(func(p: Node) -> bool: return int(p.get("grab_collision_mask")) == Ladder.GRAB_LAYER), "both hands can grab a ladder, and only a ladder")
 	check(player._teleport != null and player._teleport.player_body == body, "teleport found the body")
 	check(body != null and body.camera_node == player.head, "body follows the headset camera")
 	check(body != null and body.left_hand_node == player.hands[0].controller, "body knows the left hand")
@@ -558,9 +560,65 @@ func _test_store_looks() -> void:
 ## Every library room builds, with its windows clear of the bookcases at any
 ## library size; windows and doors open; the season follows the calendar or
 ## the setting.
+## Two floors: a fireplace and a ladder clear of the bookcases, and the
+## ladder takes you up onto a solid floor and back down.
+func _test_treehouse(home: HomeRoom, n: int) -> void:
+	var fp: Fireplace = home._fireplace
+	check(fp != null and fp.light != null, "treehouse (%d series): a fireplace" % n)
+	var keep_clear := [
+		Rect2(fp.global_position.x - fp.depth - 0.4, fp.global_position.z - fp.width / 2.0, fp.depth + 0.4, fp.width),
+		Rect2(-home.size / 2.0, home._hatch().position.y, 1.2, home._hatch().size.y),
+	]
+	var clash := 0
+	for bc: Bookcase in home.cases:
+		var bw := bc.width()
+		var a: Vector3 = bc.global_transform * Vector3(-bw / 2.0, 0, -Bookcase.DEPTH / 2.0)
+		var b: Vector3 = bc.global_transform * Vector3(bw / 2.0, 0, Bookcase.DEPTH / 2.0)
+		var r := Rect2(Vector2(minf(a.x, b.x), minf(a.z, b.z)), Vector2(absf(a.x - b.x), absf(a.z - b.z)))
+		for k: Rect2 in keep_clear:
+			if r.intersects(k):
+				clash += 1
+	check(clash == 0, "treehouse (%d series): fireplace and ladder clear of bookcases" % n)
+	var l: Ladder = home.ladder
+	check(l != null and l.get_node_or_null("Climbable") is XRToolsClimbable, "treehouse: a ladder you can grab in VR")
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	# Desktop: walk up to the ladder and climb it with W.
+	var p := Player.new()
+	add_child(p)
+	var foot: Vector3 = l.to_global(Vector3(0, 0, 0.8))
+	p.place_at(Transform3D(Basis(Vector3.UP, PI / 2.0), foot))  # facing the ladder (-x)
+	for i in 300:
+		p.desktop_step(Vector3(0, 0, -1), 1.0 / 60.0)
+		if p.head.global_position.y > HomeRoom.UPPER_Y + Player.EYE - 0.02 and p.on_ladder == null:
+			break
+	var feet := p.head.global_position - Vector3(0, Player.EYE, 0)
+	p.desktop_step(Vector3.ZERO, 1.0 / 60.0)  # let go of W
+	check(absf(feet.y - HomeRoom.UPPER_Y) < 0.02 and not l.holds(feet), "treehouse: W climbs the ladder and steps off upstairs (feet %s)" % feet)
+	# Standing upstairs: walking about keeps you on the floor.
+	for i in 30:
+		p.desktop_step(Vector3(1, 0, 0), 1.0 / 60.0)
+	feet = p.head.global_position - Vector3(0, Player.EYE, 0)
+	check(absf(feet.y - HomeRoom.UPPER_Y) < 0.02, "treehouse: the upper floor holds you up")
+	# Back down: walk onto the hatch facing the ladder and keep going.
+	p.place_at(Transform3D(Basis(Vector3.UP, PI / 2.0), l.to_global(Vector3(0, l.top, 1.3))))
+	for i in 400:
+		p.desktop_step(Vector3(0, 0, -1), 1.0 / 60.0)
+		if p.head.global_position.y < Player.EYE + 0.001:
+			break
+	feet = p.head.global_position - Vector3(0, Player.EYE, 0)
+	check(absf(feet.y) < 0.02 and l.holds(feet), "treehouse: and climbs back down (feet %s)" % feet)
+	p.queue_free()
+	var upper := 0
+	for w: RoomWindow in home.windows:
+		if w.global_position.y > 2.5:
+			upper += 1
+	check(upper == 5, "treehouse: windows and a balcony door upstairs")
+
+
 func _test_rooms() -> void:
 	var saved := [Settings.room_theme, Settings.season]
-	var want := {"study": 2, "penthouse": 1, "treehouse": 4, "suburban": 3}
+	var want := {"study": 2, "penthouse": 1, "treehouse": 8, "suburban": 3}
 	for theme: String in RoomTheme.THEMES:
 		for n in [10, 400]:
 			Settings.room_theme = theme
@@ -579,6 +637,8 @@ func _test_rooms() -> void:
 			check(home.theme_name == theme and home.windows.size() == want[theme], "%s (%d series): built with %d windows" % [theme, n, want[theme]])
 			var clash := 0
 			for w: RoomWindow in home.windows:
+				if w.global_position.y > 2.5:
+					continue  # upstairs, above the bookcases
 				var span := w.global_basis * Vector3(w.opening.x / 2.0 + 0.1, 0, 0.6)
 				var wr := Rect2(Vector2(w.global_position.x - absf(span.x), w.global_position.z - absf(span.z)), Vector2(absf(span.x), absf(span.z)) * 2.0)
 				for bc: Bookcase in home.cases:
@@ -588,6 +648,8 @@ func _test_rooms() -> void:
 					if wr.intersects(Rect2(Vector2(minf(a.x, b.x), minf(a.z, b.z)), Vector2(absf(a.x - b.x), absf(a.z - b.z)))):
 						clash += 1
 			check(clash == 0, "%s (%d series): no window behind a bookcase" % [theme, n])
+			if theme == "treehouse":
+				await _test_treehouse(home, n)
 			check(home._outdoors != null and home._outdoors.kind == str(RoomTheme.data(theme).outside), "%s: its view outside" % theme)
 			if n == 10:
 				# Open everything; doors stop blocking the way out.

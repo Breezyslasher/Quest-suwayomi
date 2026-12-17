@@ -54,6 +54,18 @@ MODELS = [
     "scandinavian_masonry_heater",  # suburban house (fireplace)
     "CoffeeTable_01",               # suburban house
     "street_lamp_01",               # outside the suburban house
+    # Treehouse, both floors
+    "GothicBed_01",                 # bedroom
+    "painted_wooden_nightstand",    # bedroom
+    "painted_wooden_cabinet",       # bedroom wardrobe
+    "vintage_wooden_drawer_01",     # bedroom chest of drawers
+    "ornate_mirror_01",             # bedroom
+    "Rockingchair_01",              # by the fireplace
+    "painted_wooden_sofa",          # den
+    "WoodenTable_02",               # den
+    "small_wooden_table_01",        # library, by the rug
+    "painted_wooden_chair_01",      # den writing desk
+    "Shelf_01",                     # wall shelves
 ]
 TEXTURES = [
     "herringbone_parquet",         # floor
@@ -77,7 +89,8 @@ TEXTURES = [
     "brown_mud_leaves_01",         # autumn ground
     "asphalt_02",                  # street
     "wood_planks_grey",            # house siding
-    "roof_09",                     # house roofs
+    "roof_09",                     # house roofs, treehouse roof
+    "castle_wall_slates",          # treehouse fireplace
 ]
 # Skies seen through the windows: Poly Haven HDRIs ("pure sky", no ground),
 # their tonemapped JPG cut down to 2048x1024.

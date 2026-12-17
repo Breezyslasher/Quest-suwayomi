@@ -16,6 +16,17 @@ var _body: Node
 var _move_direct: Node
 var _turn: Node
 var _teleport: Node
+var _climb: Node
+var _pickups: Array[Node] = []
+## Desktop: the ladder you're on, if any, and how fast you're falling.
+var on_ladder: Ladder
+var _fall := 0.0
+var _ladder_dir := 1.0
+## Just stepped off a ladder: wait for W to be let go before it takes you again.
+var _ladder_wait := false
+## Desktop: settle onto the floor below (off for staged screenshots).
+var gravity := true
+const EYE := 1.6
 var _desktop_cam: Camera3D
 var _yaw := 0.0
 var _pitch := 0.0
@@ -75,6 +86,20 @@ func _build_xr() -> void:
 		_move_direct.set("strafe", true)
 		_move_direct.set("max_speed", 1.8)
 	_turn = _instance(XRT + "functions/movement_turn.tscn", right)
+	# Climbing: grip a ladder's rails or rungs and pull. Only climbables are
+	# grabbed this way (books have their own grip handling), and only within
+	# reach, never by pointing.
+	for ctrl: XRController3D in [left, right]:
+		var pick := _instance(XRT + "functions/function_pickup.tscn", ctrl)
+		if pick != null:
+			pick.set("grab_collision_mask", Ladder.GRAB_LAYER)
+			pick.set("ranged_enable", false)
+			pick.set("grab_distance", 0.15)
+			_pickups.append(pick)
+	_climb = _instance(XRT + "functions/movement_climb.tscn", origin)
+	if _climb != null:
+		_climb.set("forward_push", 0.0)
+		_climb.connect("player_climb_end", _on_climb_end)
 	_body = _instance(XRT + "player/player_body.tscn", origin)
 	if _body != null:
 		# Walls and floor only: books and buttons must never block you.
@@ -86,6 +111,21 @@ func _build_xr() -> void:
 		_teleport.set("valid_teleport_mask", 1)
 	_own(origin)
 	add_child(origin)
+
+
+## Let go near the top of a ladder: step off onto the floor above, rather
+## than drop back down the hatch.
+func _on_climb_end() -> void:
+	if _body == null:
+		return
+	var feet: Vector3 = (_body as Node3D).global_position
+	for l: Ladder in get_tree().get_nodes_in_group("ladders"):
+		var top_y := l.global_position.y + l.top
+		if l.holds(feet) and feet.y > top_y - 0.6:
+			var exit := l.to_global(l.top_exit)
+			var t := Transform3D(Basis(Vector3.UP, (_body as Node3D).global_rotation.y), Vector3(exit.x, top_y, exit.z))
+			place_at(t)
+			return
 
 
 func _own(node: Node) -> void:
@@ -191,6 +231,72 @@ func _process(delta: float) -> void:
 		dir.x -= 1
 	if Input.is_physical_key_pressed(KEY_D):
 		dir.x += 1
+	desktop_step(dir, delta)
+
+
+## One frame of desktop movement for keys `dir` (-z forward, x strafe):
+## walking, climbing a ladder, or falling to the floor below.
+func desktop_step(dir: Vector3, delta: float) -> void:
+	var feet := _desktop_cam.global_position - Vector3(0, EYE, 0)
+	var b := Basis(Vector3.UP, _yaw)
+	on_ladder = null
+	for l: Ladder in get_tree().get_nodes_in_group("ladders"):
+		if l.holds(feet):
+			on_ladder = l
+	if dir.z >= 0.0:
+		_ladder_wait = false
+	if on_ladder != null and not _ladder_wait:
+		var l := on_ladder
+		var base := l.global_position.y
+		var top_y := base + l.top
+		var forward := b * Vector3(0, 0, -1)
+		var climb := 0.0
+		if feet.y > base + 0.001 and feet.y < top_y - 0.01:
+			# On the rungs: W keeps going the way you got on, S goes back.
+			climb = -dir.z * _ladder_dir
+		elif feet.y <= base + 0.001 and dir.z < 0.0 and l.facing(forward):
+			_ladder_dir = 1.0
+			climb = 1.0
+		elif feet.y >= top_y - 0.01 and dir.z < 0.0:
+			# Walking into the hatch at the top: down you go.
+			_ladder_dir = -1.0
+			climb = -1.0
+		if climb != 0.0:
+			feet.y = clampf(feet.y + climb * Ladder.SPEED * delta, base, top_y)
+			# Keep to the ladder while you're on it.
+			var line := l.to_global(Vector3(0, 0, 0.45))
+			feet.x = move_toward(feet.x, line.x, delta)
+			feet.z = move_toward(feet.z, line.z, delta)
+			if climb > 0.0 and feet.y >= top_y - 0.01:
+				var exit := l.to_global(l.top_exit)
+				feet = Vector3(exit.x, top_y, exit.z)
+				_ladder_wait = true
+			elif climb < 0.0 and feet.y <= base:
+				_ladder_wait = true  # at the foot: let go of W before climbing again
+			_fall = 0.0
+			_desktop_cam.global_position = feet + Vector3(0, EYE, 0)
+			return
+		if feet.y > base + 0.001 and feet.y < top_y - 0.01:
+			return  # hanging on the rungs: no walking off sideways
 	if dir != Vector3.ZERO:
-		var b := Basis(Vector3.UP, _yaw)
-		_desktop_cam.global_position += b * dir.normalized() * 2.0 * delta
+		feet += b * dir.normalized() * 2.0 * delta
+	if gravity and on_ladder == null:
+		feet = _settle(feet, delta)
+	_desktop_cam.global_position = feet + Vector3(0, EYE, 0)
+
+
+## Stand on the floor below (stepping up small rises), falling if it's lower.
+func _settle(feet: Vector3, delta: float) -> Vector3:
+	var q := PhysicsRayQueryParameters3D.create(feet + Vector3(0, 0.35, 0), feet - Vector3(0, 30, 0), 1)
+	var hit := get_world_3d().direct_space_state.intersect_ray(q)
+	if hit.is_empty():
+		_fall = 0.0
+		return feet
+	var ground: float = (hit.position as Vector3).y
+	if ground < feet.y - 0.005:
+		_fall += 9.8 * delta
+		feet.y = maxf(ground, feet.y - _fall * delta)
+	else:
+		_fall = 0.0
+		feet.y = ground
+	return feet

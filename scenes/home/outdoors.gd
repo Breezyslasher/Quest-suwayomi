@@ -63,6 +63,7 @@ func build(kind_name: String, season_name: String, room_size: float) -> void:
 			_woods(lp, 110, 40.0, 170.0, false)
 			_undergrowth(lp, 90, 3.0, 35.0)
 			_hills(lp)
+			_house_tree(lp, Vector3(-h + 0.45, HomeRoom.UPPER_Y + HomeRoom.UPPER_H + 0.3, h - 0.45))
 		_:
 			_ground_y = 0.0
 			_avoid = Rect2(-h - 1.0, -h - 1.0, room + 2.0, room + 2.0)
@@ -162,6 +163,8 @@ func _hill_colour() -> Color:
 const BARK := Color(0.33, 0.24, 0.17)
 const PINE := Color(0.11, 0.28, 0.16)
 const SNOW := Color(0.94, 0.96, 1.0)
+## How far the treehouse's own tree rises above its roof.
+const HOUSE_TREE_ABOVE := 2.6
 
 
 # ------------------------------------------------------------------ plants
@@ -192,6 +195,35 @@ func _broadleaf(lp: Lowpoly, pos: Vector3, height: float) -> void:
 	for i in 3:
 		var a := TAU * i / 3.0 + lp.rng.randf()
 		lp.blob(crown + Vector3(cos(a) * size * 0.6, lp.rng.randf_range(-0.2, 0.25) * size, sin(a) * size * 0.6), Vector3.ONE * size * lp.rng.randf_range(0.6, 0.75), col.lightened(lp.rng.randf() * 0.08), 3, 6)
+
+
+## The tree the treehouse is built round: its branches and crown above the
+## roof (`base` is where the trunk comes out of it).
+func _house_tree(lp: Lowpoly, base: Vector3) -> void:
+	var top := base + Vector3(0, HOUSE_TREE_ABOVE, 0)
+	var r := 0.42
+	var tips: Array[Vector3] = []
+	for i in 5:
+		var a := TAU * i / 5.0 + 0.4
+		var out := Vector3(cos(a), 0, sin(a))
+		var from := base + Vector3(0, HOUSE_TREE_ABOVE * (0.45 + 0.1 * (i % 3)), 0)
+		var tip := from + out * lp.rng.randf_range(2.2, 3.0) + Vector3(0, lp.rng.randf_range(1.6, 2.4), 0)
+		lp.limb(from, tip, r * 0.45, r * 0.12, BARK)
+		tips.append(tip)
+	lp.limb(base.lerp(top, 0.9), top + Vector3(0, 1.6, 0), r * 0.6, r * 0.15, BARK)
+	if season == "winter":
+		for tip in tips:
+			for j in 2:
+				var b := TAU * lp.rng.randf()
+				lp.limb(tip, tip + Vector3(cos(b), 0.8, sin(b)) * 0.9, 0.05, 0.015, BARK, 4)
+		return
+	var colours := _leaf_colours()
+	for tip in tips:
+		var col: Color = colours[lp.rng.randi() % colours.size()]
+		if season == "spring" and lp.rng.randf() < 0.3:
+			col = Color(0.98, 0.72, 0.82)
+		lp.blob(tip + Vector3(0, 0.4, 0), Vector3(1.9, 1.5, 1.9) * lp.rng.randf_range(0.85, 1.1), col)
+	lp.blob(top + Vector3(0, 1.4, 0), Vector3(2.4, 1.8, 2.4), colours[0])
 
 
 ## A conifer: stacked cones, snow on each tier in winter.
