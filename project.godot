@@ -63,3 +63,7 @@ openxr/foveation_level=3
 openxr/foveation_dynamic=true
 shaders/enabled=true
 openxr/extensions/meta/color_space/starting_color_space=3
+
+[gui]
+
+theme/default_font_generate_mipmaps=true

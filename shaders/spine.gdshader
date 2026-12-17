@@ -8,7 +8,7 @@ shader_type spatial;
 // Two-sided: from the gap above or below the pages its back must not vanish.
 render_mode cull_disabled;
 
-uniform sampler2D cover_tex : source_color, filter_linear_mipmap, repeat_disable;
+uniform sampler2D cover_tex : source_color, filter_linear_mipmap_anisotropic, repeat_disable;
 uniform bool has_cover = false;
 uniform vec4 base_color : source_color = vec4(0.18, 0.2, 0.28, 1.0);
 uniform int style = 0;

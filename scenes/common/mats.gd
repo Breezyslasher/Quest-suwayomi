@@ -119,6 +119,8 @@ static func label(parent: Node3D, text: String, pixel_size: float, color: Color,
 	l.shaded = false
 	l.double_sided = false
 	l.position = pos
-	l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	# Mipmapped and anisotropic: text far away or at a slant stays smooth
+	# instead of breaking into crawling pixels.
+	l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	parent.add_child(l)
 	return l

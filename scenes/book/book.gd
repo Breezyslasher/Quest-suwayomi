@@ -223,7 +223,7 @@ func _spine_text(spine: Node3D) -> Label3D:
 	l.double_sided = false
 	l.font_size = 64
 	l.outline_size = 0
-	l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
 	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	l.position.z = 0.0004
 	spine.add_child(l)
