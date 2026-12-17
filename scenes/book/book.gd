@@ -112,6 +112,8 @@ var _hand_spin := Vector3.ZERO
 var _attach := 0.0
 ## Held by the spine (true) or by the page edge.
 var _grip_spine := true
+## The front cover (and the volume cover, if any) has loaded.
+var _cover_settled := false
 
 
 static func thickness_for(chapter_count: int) -> float:
@@ -202,6 +204,8 @@ func _apply_detail() -> void:
 		n.visible = front
 	for n in _back_parts:
 		n.visible = back
+	if back and _cover_settled and not _back_built:
+		_build_back()
 
 
 static func _gone(b: Book) -> bool:
@@ -260,7 +264,13 @@ func _load_cover() -> void:
 		_set_spine_texture(c.texture)
 		_cover_url = str(manga.get("thumbnail", ""))
 	_apply_colors()
-	_load_volume_cover()
+	await _load_volume_cover()
+	if not is_inside_tree():
+		return
+	# The front is final now: a back on show (row end, or next to a gap) can
+	# be built from it.
+	_cover_settled = true
+	_apply_detail()
 
 
 ## Swap in the cover of the volume you're up to, from MangaDex (when the
