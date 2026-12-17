@@ -595,6 +595,10 @@ func _test_treehouse(home: HomeRoom, n: int) -> void:
 	hq.transform = Transform3D(Basis.IDENTITY, Vector3(hatch.get_center().x, HomeRoom.UPPER_Y + 0.98, hatch.position.y))
 	var found := home.get_world_3d().direct_space_state.intersect_shape(hq)
 	check(found.any(func(r: Dictionary) -> bool: return r.collider == grip), "treehouse: a hand on the railing's top rail grips it")
+	var bal_grip: Node3D = home.find_child("BalconyGrip", true, false)
+	hq.transform = Transform3D(Basis.IDENTITY, Vector3(-home.size / 4.0, HomeRoom.UPPER_Y + 1.0, home.size / 2.0 + 1.16))
+	found = home.get_world_3d().direct_space_state.intersect_shape(hq)
+	check(bal_grip is XRToolsClimbable and found.any(func(r: Dictionary) -> bool: return r.collider == bal_grip), "treehouse: a hand on the balcony railing grips it")
 	# Desktop: walk up to the ladder and climb it with W.
 	var p := Player.new()
 	add_child(p)

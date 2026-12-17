@@ -13,6 +13,11 @@ Every push to `main` builds a Quest APK plus Windows and Linux builds. Grab them
 from the latest run under **Actions → Build → Artifacts**, then sideload the APK
 (e.g. with SideQuest or `adb install`).
 
+The Windows and Linux builds are for PC VR: run them with a headset connected
+through SteamVR, Quest Link / Air Link or any other OpenXR runtime, and you're in
+VR. With no headset they start in a mouse-and-keyboard mode instead, which is
+handy for trying things out (and is what the automated tests use).
+
 ## First run
 
 1. Put the headset on: a **Connect to Suwayomi** panel appears.
@@ -91,7 +96,7 @@ There are four library rooms. Press "Room" on the wrist menu to move between the
 
 - **Study:** the original: parquet, panelled walls, beams and a chandelier, with casement windows onto a walled garden.
 - **Penthouse:** marble and white walls, a sofa facing a wall of glass with a city far below. The glass door slides open onto a terrace with a glass balustrade, and you can walk out.
-- **Treehouse:** two floors of plank walls built round a living trunk, high in a forest. Downstairs is the library, with a slate fireplace (its flames sway and its light flickers), a rocking chair turned to the fire and a lantern on a little table. A ladder against the wall goes up through a hatch, and you really climb it. In VR, grab the rails or rungs (grip) and pull yourself up hand over hand. The railing round the hatch is a handhold too, so you can grab it from the ladder and haul yourself up onto the landing. Near the top, let go and you step off onto the landing. To go down, reach over the hatch, grab the ladder and lower yourself. On the desktop, walk up to the ladder and hold W to climb. At the top, walk into the hatch and hold W to climb down. Upstairs are a bedroom (a carved bed between nightstands, a dresser with a mirror, a cabinet), a den with a wooden sofa and a barrel stove, and a landing with a bookshelf and floor cushions, with a door out onto a small balcony. The tree grows on up through the roof. Only the floor you're on is lit, which keeps it cheap for the Quest. The front door opens onto a deck with a rope ladder down.
+- **Treehouse:** two floors of plank walls built round a living trunk, high in a forest. Downstairs is the library, with a slate fireplace (its flames sway and its light flickers), a rocking chair turned to the fire and a lantern on a little table. A ladder against the wall goes up through a hatch, and you really climb it. In VR, grab the rails or rungs (grip) and pull yourself up hand over hand. The railing round the hatch is a handhold too, so you can grab it from the ladder and haul yourself up onto the landing. Near the top, let go and you step off onto the landing. To go down, reach over the hatch, grab the ladder and lower yourself. On the desktop, walk up to the ladder and hold W to climb. At the top, walk into the hatch and hold W to climb down. Upstairs are a bedroom (a carved bed between nightstands, a dresser with a mirror, a cabinet), a den with a wooden sofa and a barrel stove, and a landing with a bookshelf and floor cushions, with a door out onto a small balcony (its railing is a handhold in VR too). The tree grows on up through the roof. Only the floor you're on is lit, which keeps it cheap for the Quest. The front door opens onto a deck with a rope ladder down.
 - **Suburban house:** sash windows over a front lawn, a picket fence and a street of houses, with a tiled stove in the corner.
 
 Point at a window and pull the trigger (click on desktop) to open it, and again to close it. Casements swing out, sashes slide up, and doors open.

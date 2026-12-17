@@ -669,13 +669,19 @@ func _build_upstairs() -> void:
 	var deck_boards := Mats.pbr("weathered_planks", 1.5, Color(0.9, 0.85, 0.8))
 	slabs.add(deck_boards, Vector3(bal.size.x, 0.1, bal.size.y), Vector3(bal.get_center().x, u - 0.05, bal.get_center().y))
 	Mats.collider(_static, Vector3(bal.size.x, 0.2, bal.size.y), Vector3(bal.get_center().x, u - 0.1, bal.get_center().y), 1)
+	# Its railing is a handhold in VR, like the hatch's.
+	var bal_grip := Ladder.climbable("BalconyGrip")
 	for px: float in [bal.position.x + 0.04, bal.end.x - 0.04]:
 		slabs.add(rail, Vector3(0.08, 1.05, 0.08), Vector3(px, u + 0.525, bal.end.y - 0.04))
+		Ladder.grab_shape(bal_grip, Vector3(0.11, 1.05, 0.11), Vector3(px, u + 0.525, bal.end.y - 0.04))
 		for y: float in [0.5, 1.0]:
 			slabs.add(rail, Vector3(0.05, 0.07, bal.size.y), Vector3(px, u + y, bal.get_center().y))
+			Ladder.grab_shape(bal_grip, Vector3(0.09, 0.1, bal.size.y), Vector3(px, u + y, bal.get_center().y))
 		Mats.collider(_static, Vector3(0.1, 1.4, bal.size.y), Vector3(px, u + 0.7, bal.get_center().y), 1)
 	for y: float in [0.5, 1.0]:
 		slabs.add(rail, Vector3(bal.size.x, 0.07, 0.05), Vector3(bal.get_center().x, u + y, bal.end.y - 0.04))
+		Ladder.grab_shape(bal_grip, Vector3(bal.size.x, 0.1, 0.09), Vector3(bal.get_center().x, u + y, bal.end.y - 0.04))
+	_static.add_child(bal_grip)
 	Mats.collider(_static, Vector3(bal.size.x, 1.4, 0.1), Vector3(bal.get_center().x, u + 0.7, bal.end.y - 0.04), 1)
 	slabs.build(_static, "Upstairs")
 	# Lanterns: one in each room.
