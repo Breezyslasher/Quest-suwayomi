@@ -112,7 +112,9 @@ func _bytes(url: String) -> PackedByteArray:
 		var cached := FileAccess.get_file_as_bytes(file_path)
 		if not cached.is_empty():
 			return cached
-	var res := await Api.http(url, HTTPClient.METHOD_GET, Api.auth_headers(), "", 60.0)
+	# Your Suwayomi login only ever goes to your Suwayomi server.
+	var headers := Api.auth_headers() if url.begins_with(Api.base_url()) else PackedStringArray(["User-Agent: " + VolumeCovers.USER_AGENT])
+	var res := await Api.http(url, HTTPClient.METHOD_GET, headers, "", 60.0)
 	if not res.ok:
 		return PackedByteArray()
 	var bytes: PackedByteArray = res.body

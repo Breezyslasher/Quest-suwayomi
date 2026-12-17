@@ -67,5 +67,34 @@ func _ready() -> void:
 	var bad := ImageCache.decode_image(PackedByteArray([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]), 512)
 	check(bad == null, "garbage bytes are rejected, not crashed on")
 
+	_test_volume_covers(Library.mangas)
 	print("%d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _test_volume_covers(mangas: Array) -> void:
+	var tracked: Dictionary = {}
+	for m in mangas:
+		if not m.trackers.is_empty():
+			tracked = m
+	check(tracked.get("trackers", {}).get(2) == 118586, "tracker IDs come through from Suwayomi")
+	check(is_equal_approx(float(tracked.get("progress_chapter", 0)), 61.0), "reading progress comes through")
+	check(tracked.get("tracker_titles", []).has("Frieren"), "tracker titles come through")
+	var VC = load("res://autoload/VolumeCovers.gd")
+	check(VC.links_match({"al": "118586"}, {2: 118586}), "AniList link matches")
+	check(not VC.links_match({"al": "220518"}, {2: 118586}), "a spin-off with another AniList ID is rejected")
+	check(VC.links_match({"mu": "ugf5dzu"}, {7: VC.base36("ugf5dzu")}), "MangaUpdates base-36 link matches")
+	check(not VC.links_match({}, {2: 1}), "no links, no match")
+	check(VC.mangadex_id_from_source({"source_name": "MangaDex", "url": "/manga/B0B721FF-c388-4486-aa0f-c2b0bb321512"}) == "b0b721ff-c388-4486-aa0f-c2b0bb321512", "MangaDex source gives its ID directly")
+	check(VC.mangadex_id_from_source({"source_name": "Other", "url": "/manga/b0b721ff-c388-4486-aa0f-c2b0bb321512"}) == "", "other sources aren't trusted for IDs")
+	var ranges := [[1.0, 1.0, 2.0], [12.0, 111.0, 117.0], [13.0, 118.0, 127.0]]
+	check(VC.volume_for_chapter(ranges, 1.0) == 1.0, "chapter 1 is volume 1")
+	check(VC.volume_for_chapter(ranges, 60.0) == 7.0, "gap between known volumes is interpolated")
+	check(VC.volume_for_chapter(ranges, 120.0) == 13.0, "known chapter gives its volume")
+	check(VC.volume_for_chapter(ranges, 140.0) >= 14.0, "past the last known volume carries on")
+	var covers := [{"volume": 1.0, "file": "v1en", "locale": "en"}, {"volume": 1.0, "file": "v1ja", "locale": "ja"}, {"volume": 3.0, "file": "v3ja", "locale": "ja"}]
+	check(VC.pick_cover(covers, 1.0, "ja") == "v1ja", "original-language cover preferred")
+	check(VC.pick_cover(covers, 2.0, "ja") == "v1ja", "missing volume falls back to the one before")
+	check(VC.pick_cover(covers, 9.0, "ja") == "v3ja", "beyond the last cover uses the last")
+	check(VC.estimate_volume(covers, 20.0, 30) == 2.0, "estimate spreads chapters over volumes")
+	check(VC.match_key({7: 5, 2: 9}) == "al:9", "AniList is the preferred cache key")

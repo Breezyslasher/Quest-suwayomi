@@ -16,6 +16,7 @@ func _ready() -> void:
 		out = args[0]
 	DirAccess.make_dir_recursive_absolute(out)
 	Settings.use_server("127.0.0.1:4599")
+	Settings.volume_covers = false  # no MangaDex calls from tests
 	var main: Node3D = load("res://scenes/main.tscn").instantiate()
 	add_child(main)
 	await Library.loaded

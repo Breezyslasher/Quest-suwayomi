@@ -12,6 +12,7 @@ const H := 0.3
 var _rtl: UIButton
 var _spread: UIButton
 var _light: UIButton
+var _covers: UIButton
 var _move: UIButton
 var _turn: UIButton
 var _status: Label3D
@@ -42,11 +43,16 @@ func _ready() -> void:
 	_spread.pressed.connect(func() -> void:
 		Settings.two_page_spread = not Settings.two_page_spread
 		_save())
-	_light = UIButton.make(self, "", Vector2(W * 0.92, 0.034), Vector3(0, y - step * 2, 0))
+	_light = UIButton.make(self, "", bw, Vector3(-x, y - step * 2, 0))
 	_light.pressed.connect(func() -> void:
 		var presets := ["evening", "day", "lamp"]
 		Settings.lighting = presets[(presets.find(Settings.lighting) + 1) % presets.size()]
 		_save())
+	_covers = UIButton.make(self, "", bw, Vector3(x, y - step * 2, 0))
+	_covers.pressed.connect(func() -> void:
+		Settings.volume_covers = not Settings.volume_covers
+		_save()
+		reload_pressed.emit())  # rebuild the shelves with or without them
 	_move = UIButton.make(self, "", bw, Vector3(-x, y - step * 3, 0))
 	_move.pressed.connect(func() -> void:
 		Settings.smooth_movement = not Settings.smooth_movement
@@ -74,6 +80,7 @@ func set_status(text: String) -> void:
 func _refresh() -> void:
 	_rtl.text = "Right to left" if Settings.right_to_left else "Left to right"
 	_spread.text = "Two pages" if Settings.two_page_spread else "One page"
-	_light.text = "Lighting: %s" % Settings.lighting.capitalize()
+	_light.text = "Light: %s" % Settings.lighting.capitalize()
+	_covers.text = "Volume covers" if Settings.volume_covers else "Plain covers"
 	_move.text = "Smooth move" if Settings.smooth_movement else "Teleport only"
 	_turn.text = "Snap turn" if Settings.snap_turn else "Smooth turn"

@@ -18,6 +18,7 @@ Settings="*res://autoload/Settings.gd"
 Api="*res://autoload/Api.gd"
 ImageCache="*res://autoload/ImageCache.gd"
 Library="*res://autoload/Library.gd"
+VolumeCovers="*res://autoload/VolumeCovers.gd"
 
 [display]
 

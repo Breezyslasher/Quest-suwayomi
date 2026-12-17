@@ -26,6 +26,10 @@ var snap_turn := true
 ## "evening", "day" or "lamp"
 var lighting := "evening"
 
+# Covers
+## Per-volume covers from MangaDex for series you track in Suwayomi.
+var volume_covers := true
+
 
 func _ready() -> void:
 	load_settings()
@@ -80,6 +84,7 @@ func load_settings() -> void:
 	smooth_movement = bool(cfg.get_value("comfort", "smooth_movement", true))
 	snap_turn = bool(cfg.get_value("comfort", "snap_turn", true))
 	lighting = str(cfg.get_value("comfort", "lighting", "evening"))
+	volume_covers = bool(cfg.get_value("covers", "volume_covers", true))
 
 
 func save_settings() -> void:
@@ -93,6 +98,7 @@ func save_settings() -> void:
 	cfg.set_value("comfort", "smooth_movement", smooth_movement)
 	cfg.set_value("comfort", "snap_turn", snap_turn)
 	cfg.set_value("comfort", "lighting", lighting)
+	cfg.set_value("covers", "volume_covers", volume_covers)
 	cfg.save(PATH)
 	changed.emit()
 

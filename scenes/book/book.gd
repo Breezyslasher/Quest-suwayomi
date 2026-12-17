@@ -12,6 +12,8 @@ enum State { SHELVED, HELD, FLOATING, RETURNING }
 const BOOK_LAYER := 2
 const WIDTH := 0.128
 const HEIGHT := 0.182
+## Height of the cover-art strip at the foot of the spine.
+const SPINE_ART_H := 0.05
 
 var manga: Dictionary = {}
 var thickness := 0.025
@@ -32,6 +34,9 @@ var _cover_mat: StandardMaterial3D
 var _spine_mat: StandardMaterial3D
 var _back_mat: StandardMaterial3D
 var _spine_label: Label3D
+## A strip of the volume cover's art at the foot of the spine.
+var _spine_art: MeshInstance3D
+var _spine_art_mat: StandardMaterial3D
 var _badge: Node3D
 var _badge_label: Label3D
 var _ribbon: MeshInstance3D
@@ -95,6 +100,12 @@ func _ready() -> void:
 	_spine_label.position = Vector3(0, 0.004, 0.0004)
 	_spine_label.rotation.z = -PI / 2.0
 	spine.add_child(_spine_label)
+	_spine_art_mat = StandardMaterial3D.new()
+	_spine_art_mat.roughness = 0.5
+	_spine_art_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
+	_spine_art = _quad(spine, Vector2(t - 0.002, SPINE_ART_H), Vector3(0, -HEIGHT / 2.0 + SPINE_ART_H / 2.0 + 0.007, 0.0003), _spine_art_mat)
+	_spine_art.name = "SpineArt"
+	_spine_art.visible = false
 	_fit_spine_title()
 	_build_badge(spine)
 
@@ -130,6 +141,46 @@ func _load_cover() -> void:
 		_cover_mat.albedo_texture = c.texture
 		_cover_mat.albedo_color = Color.WHITE
 	_apply_colors()
+	_load_volume_cover()
+
+
+## Swap in the cover of the volume you're up to, from MangaDex (when the
+## series is tracked in Suwayomi and MangaDex has it).
+func _load_volume_cover() -> void:
+	var url := await VolumeCovers.cover_url(manga)
+	if url.is_empty() or not is_inside_tree():
+		return
+	var c := await ImageCache.cover(url)
+	if c.texture == null or not is_inside_tree():
+		return
+	show_cover(c.texture, c.colors)
+
+
+## Use this cover for the front, the spine's colours and its art strip.
+func show_cover(texture: Texture2D, colors: Dictionary) -> void:
+	_colors = colors
+	_cover_mat.albedo_texture = texture
+	_cover_mat.albedo_color = Color.WHITE
+	set_spine_art(texture)
+	_apply_colors()
+
+
+## A tall, narrow crop from the upper middle of the cover (usually where the
+## character is), like the little illustration on a real manga spine.
+func set_spine_art(texture: Texture2D) -> void:
+	var tw := float(texture.get_width())
+	var th := float(texture.get_height())
+	if tw < 2 or th < 2:
+		return
+	var band_aspect := (thickness - 0.002) / SPINE_ART_H
+	var crop_h := 0.3
+	var crop_w := minf(0.95, band_aspect * crop_h * th / tw)
+	crop_h = crop_w * tw / th / band_aspect
+	_spine_art_mat.albedo_texture = texture
+	_spine_art_mat.uv1_scale = Vector3(crop_w, crop_h, 1)
+	_spine_art_mat.uv1_offset = Vector3(0.5 - crop_w / 2.0, 0.52 - crop_h / 2.0, 0)
+	_spine_art.visible = true
+	_fit_spine_title()
 
 
 func _apply_colors() -> void:
@@ -142,24 +193,65 @@ func _apply_colors() -> void:
 	_spine_label.outline_modulate = outline
 
 
-## Title along the spine, shrunk to fit; very long titles get an ellipsis
-## rather than becoming unreadably small.
+## Title along the spine. Letters are as tall as the spine allows (up to
+## 2.2 cm); a long title on a thick spine wraps onto two lines, and only what
+## still doesn't fit gets an ellipsis.
+const SPINE_LETTER_MAX := 0.022
+const SPINE_LETTER_MIN := 0.011
+
+
 func _fit_spine_title() -> void:
-	var title := str(manga.get("title", ""))
+	var full := str(manga.get("title", ""))
 	var font := ThemeDB.fallback_font
+	var fs := _spine_label.font_size
 	var max_len := HEIGHT * 0.82
-	var max_tall := thickness * 0.74
-	var px := max_tall / float(_spine_label.font_size)
-	var width_px := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, _spine_label.font_size).x
-	if width_px * px > max_len:
-		var min_px := 0.012 / float(_spine_label.font_size)  # ~12 mm tall letters at least
-		px = maxf(min_px, max_len / width_px)
-		while title.length() > 4 and font.get_string_size(title + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, _spine_label.font_size).x * px > max_len:
-			title = title.left(title.length() - 1)
-		if title != str(manga.get("title", "")):
-			title = title.strip_edges() + "…"
-	_spine_label.pixel_size = minf(px, max_tall / float(_spine_label.font_size))
-	_spine_label.text = title
+	var shift := 0.004
+	if _spine_art != null and _spine_art.visible:
+		# Leave the foot of the spine to the art strip.
+		var reserved := SPINE_ART_H + 0.01
+		max_len -= reserved
+		shift += reserved / 2.0
+	_spine_label.position.y = shift
+	var width := func(t: String) -> float: return font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+
+	# One line: as big as the thickness allows, shrunk to fit the length.
+	var tall1 := minf(thickness * 0.72, SPINE_LETTER_MAX)
+	var px1 := minf(tall1 / fs, max_len / maxf(1.0, width.call(full)))
+	var best_text := full
+	var best_px := px1
+	var fits1 := px1 * fs >= SPINE_LETTER_MIN
+
+	# Two lines on thick spines, split at the space nearest the middle.
+	if thickness >= 0.034 and full.contains(" ") and (not fits1 or px1 < tall1 / fs * 0.8):
+		var words := full.split(" ")
+		var best_split := ""
+		var best_w := INF
+		for i in range(1, words.size()):
+			var l1 := " ".join(words.slice(0, i))
+			var l2 := " ".join(words.slice(i))
+			var w := maxf(width.call(l1), width.call(l2))
+			if w < best_w:
+				best_w = w
+				best_split = l1 + "\n" + l2
+		var tall2 := minf(thickness * 0.38, SPINE_LETTER_MAX)
+		var px2 := minf(tall2 / fs, max_len / maxf(1.0, best_w))
+		if px2 > best_px or (not fits1 and px2 * fs >= SPINE_LETTER_MIN):
+			best_text = best_split
+			best_px = px2
+
+	# Still too small: keep letters readable and cut the title short.
+	if best_px * fs < SPINE_LETTER_MIN:
+		best_px = SPINE_LETTER_MIN / fs
+		var lines := best_text.split("\n")
+		var last := lines[lines.size() - 1]
+		while last.length() > 3 and width.call(last + "…") * best_px > max_len:
+			last = last.left(last.length() - 1)
+		lines[lines.size() - 1] = last.strip_edges() + "…"
+		best_text = "\n".join(lines)
+	_spine_label.pixel_size = best_px
+	_spine_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_spine_label.line_spacing = -fs * 0.15
+	_spine_label.text = best_text
 
 
 func _build_badge(spine: Node3D) -> void:

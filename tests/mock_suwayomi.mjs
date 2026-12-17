@@ -21,6 +21,7 @@ const mangas = titles.map((title, i) => ({
   description: `${title} is a test series number ${i + 1}. A wandering hero, an unlikely friend, and a town with a secret.`,
   author: `Author ${i + 1}`, artist: null, genre: ['Action', 'Drama', 'Fantasy'].slice(0, (i % 3) + 1), status: 'ONGOING',
   unreadCount: i % 4, chapters: { totalCount: 3 + i * 4 }, categories: { nodes: i % 3 === 0 ? [] : [{ id: (i % 3) }] },
+  trackRecords: { nodes: i === 0 ? [{ trackerId: 2, remoteId: 118586, title: 'Sousou no Frieren' }, { trackerId: 7, remoteId: 66789011, title: 'Frieren' }] : [] }, firstUnreadChapter: i === 0 ? { chapterNumber: 61 } : null, source: { name: i === 1 ? 'MangaDex' : 'Mock' }, url: i === 1 ? '/manga/b0b721ff-c388-4486-aa0f-c2b0bb321512' : `/m/${i}`,
 }));
 const chaptersFor = (mid) => [1, 2, 3].map((n) => ({ id: mid * 100 + n, name: `Chapter ${n}`, chapterNumber: n, sourceOrder: n, pageCount: 5, isRead: n === 1, lastPageRead: n === 2 ? 2 : 0 }));
 export const calls = [];

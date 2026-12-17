@@ -3,7 +3,10 @@ extends Node
 ## HTTP for images. Every call returns a Dictionary with an "error" string that
 ## is empty on success, so callers never have to guess what went wrong.
 
-const LIBRARY_QUERY := "query { categories { nodes { id name order } } mangas(condition: { inLibrary: true }) { nodes { id title thumbnailUrl description author artist genre status unreadCount chapters { totalCount } categories { nodes { id } } } } }"
+## Library with tracker links and reading progress (for volume covers).
+const LIBRARY_QUERY := "query { categories { nodes { id name order } } mangas(condition: { inLibrary: true }) { nodes { id title thumbnailUrl description author artist genre status unreadCount chapters { totalCount } categories { nodes { id } } url source { name } trackRecords { nodes { trackerId remoteId title } } firstUnreadChapter { chapterNumber } latestReadChapter { chapterNumber } } } }"
+## Older servers may not know the extra fields: this is the fallback.
+const LIBRARY_QUERY_BASIC := "query { categories { nodes { id name order } } mangas(condition: { inLibrary: true }) { nodes { id title thumbnailUrl description author artist genre status unreadCount chapters { totalCount } categories { nodes { id } } } } }"
 const CHAPTERS_QUERY := "query($mangaId: Int!) { chapters(condition: { mangaId: $mangaId }) { nodes { id name chapterNumber sourceOrder pageCount isRead lastPageRead } } }"
 const PAGES_MUTATION := "mutation($chapterId: Int!) { fetchChapterPages(input: { chapterId: $chapterId }) { pages } }"
 const PROGRESS_MUTATION := "mutation($id: Int!, $lastPageRead: Int!, $isRead: Boolean!) { updateChapter(input: { id: $id, patch: { lastPageRead: $lastPageRead, isRead: $isRead } }) { chapter { id } } }"
@@ -107,6 +110,8 @@ func graphql(query: String, variables: Dictionary = {}, timeout: float = 30.0, u
 ## Returns {"categories": [{id, name, order}], "mangas": [...], "error"}.
 func fetch_library() -> Dictionary:
 	var res := await graphql(LIBRARY_QUERY, {}, 90.0)
+	if not res.error.is_empty() and res.data.is_empty() and (res.error.contains("Validation") or res.error.contains("FieldUndefined") or res.error.contains("undefined")):
+		res = await graphql(LIBRARY_QUERY_BASIC, {}, 90.0)
 	if not res.error.is_empty():
 		return {"categories": [], "mangas": [], "error": res.error}
 	var categories: Array = []
@@ -135,8 +140,28 @@ static func parse_manga(n: Variant) -> Dictionary:
 	if typeof(n.get("genre")) == TYPE_ARRAY:
 		for g in n.genre:
 			genres.append(str(g))
+	var trackers := {}
+	var tracker_titles: Array = []
+	for t in nodes(n, "trackRecords"):
+		if typeof(t) == TYPE_DICTIONARY and typeof(t.get("trackerId")) != TYPE_NIL and typeof(t.get("remoteId")) != TYPE_NIL:
+			trackers[int(t.trackerId)] = int(t.remoteId)
+			if not str_or_empty(t.get("title")).is_empty():
+				tracker_titles.append(str(t.title))
+	var progress := 1.0
+	var unread_ch: Variant = n.get("firstUnreadChapter")
+	var read_ch: Variant = n.get("latestReadChapter")
+	if typeof(unread_ch) == TYPE_DICTIONARY and typeof(unread_ch.get("chapterNumber")) in [TYPE_INT, TYPE_FLOAT] and float(unread_ch.chapterNumber) > 0:
+		progress = float(unread_ch.chapterNumber)
+	elif typeof(read_ch) == TYPE_DICTIONARY and typeof(read_ch.get("chapterNumber")) in [TYPE_INT, TYPE_FLOAT] and float(read_ch.chapterNumber) > 0:
+		progress = float(read_ch.chapterNumber)
+	var source: Variant = n.get("source")
 	return {
 		"id": int(n.id),
+		"url": str_or_empty(n.get("url")),
+		"source_name": str_or_empty(source.get("name")) if typeof(source) == TYPE_DICTIONARY else "",
+		"trackers": trackers,
+		"tracker_titles": tracker_titles,
+		"progress_chapter": progress,
 		"title": str_or_empty(n.get("title")) if not str_or_empty(n.get("title")).is_empty() else "Untitled",
 		"thumbnail": str_or_empty(n.get("thumbnailUrl")),
 		"description": str_or_empty(n.get("description")).strip_edges(),
