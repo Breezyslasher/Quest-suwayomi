@@ -78,6 +78,8 @@ var _prev_hand := Transform3D()
 var _has_prev_hand := false
 var _hand_velocity := Vector3.ZERO
 var _hand_spin := Vector3.ZERO
+## 0 -> 1 as a taken book travels into the hand; at 1 it's locked to it.
+var _attach := 0.0
 
 
 static func thickness_for(chapter_count: int) -> float:
@@ -478,6 +480,7 @@ func grab(hand: Node3D, head_node: Node3D) -> void:
 	_has_prev_hand = false
 	_hand_velocity = Vector3.ZERO
 	_hand_spin = Vector3.ZERO
+	_attach = 0.0
 	if _move != null:
 		_move.kill()
 	_end_physics()
@@ -643,9 +646,15 @@ func _process(delta: float) -> void:
 				return
 			_track_hand(delta)
 			var target := _held_transform()
-			# Heavier books trail the hand a little more.
-			var follow := 16.0 if is_open else lerpf(24.0, 12.0, clampf((mass() - 0.2) / 0.6, 0.0, 1.0))
-			global_transform = global_transform.interpolate_with(target, clampf(delta * follow, 0.0, 1.0))
+			if is_open:
+				global_transform = global_transform.interpolate_with(target, clampf(delta * 16.0, 0.0, 1.0))
+			elif _attach < 1.0:
+				# A quick move into the hand (about a fifth of a second)...
+				_attach = minf(1.0, _attach + delta * 5.0)
+				global_transform = global_transform.interpolate_with(target, _attach)
+			else:
+				# ...then it's in your grip: it moves exactly with the hand.
+				global_transform = target
 		State.DROPPED:
 			if _rigid == null or not is_instance_valid(_rigid):
 				return
@@ -655,15 +664,16 @@ func _process(delta: float) -> void:
 				return_to_shelf()  # fell out of the world
 
 
-## How a closed book sits in a hand (OpenXR grip pose): the spine runs
-## through the fist and the book sticks out past the thumb and fingers,
-## cover up. The grip's +X points out of the left palm and into the right.
+## How a closed book sits in a hand (OpenXR grip pose): fingers round the
+## open edge (the page side), so the spine and its title face out where you
+## can read them; cover up. The grip's +X points out of the left palm and
+## into the right.
 static func palm_hold(left: bool) -> Transform3D:
-	var bx := Vector3(-1, 0, 0) if left else Vector3(1, 0, 0)  # spine side
+	var bx := Vector3(1, 0, 0) if left else Vector3(-1, 0, 0)  # spine side, away from the palm
 	var bz := Vector3(0, 1, 0)  # cover faces the back of the hand
 	var by := bz.cross(bx)
-	# Spine 1.2 cm inside the fist; the rest of the book out of the palm.
-	return Transform3D(Basis(bx, by, bz), -bx * (WIDTH / 2.0 - 0.012))
+	# Page edge 1.2 cm inside the fist; the rest of the book out of the palm.
+	return Transform3D(Basis(bx, by, bz), bx * (WIDTH / 2.0 - 0.012))
 
 
 ## The hand's speed and spin, smoothed, so a dropped book carries on moving.

@@ -17,11 +17,12 @@ const POINT_MASK := 2 | 4  # books + UI
 const RAY_LENGTH := 6.0
 ## How close a book must be to the palm for the hand itself to grab it.
 const REACH := 0.08
-## Glove poses for holding a closed book by its spine: fingers over one
-## cover, thumb under the other. Thick books get a wider hand.
-const HOLD_POSE := "Grip"
-const HOLD_POSE_THICK := "Grip Shaft"
-const THICK_BOOK := 0.035
+## Holding a closed book, the glove closes from an open hand towards a fist
+## just far enough for the fingers to rest on the covers, so they wrap the
+## book instead of passing through it. Measured on the glove model: a 2.4 cm
+## book needs 0.8 of the way closed, a 6.5 cm one 0.45.
+const HOLD_OPEN := "Grip 5"
+const HOLD_CLOSED := "Grip"
 
 var _poses := {}
 
@@ -197,30 +198,35 @@ func _let_go(h: HandInput, book: Book) -> void:
 func _update_hand_pose(h: HandInput, st: Dictionary, held: Book) -> void:
 	if h.desktop or h.controller == null:
 		return
-	var want := ""
+	var want := -1.0
 	if held != null and not held.is_open:
-		want = HOLD_POSE_THICK if held.thickness >= THICK_BOOK else HOLD_POSE
-	if st.get("pose", "") == want:
+		want = grip_for(held.thickness)
+	if is_equal_approx(float(st.get("grip_pose", -1.0)), want):
 		return
-	st.pose = want
+	st.grip_pose = want
 	var hand := XRToolsHand.find_instance(h.controller)
 	if hand == null:
 		return
-	if want.is_empty():
+	if want < 0.0:
 		hand.remove_pose_override(self)
+		hand.force_grip_trigger(-1.0, -1.0)  # back to following the buttons
 	else:
-		hand.add_pose_override(self, 20, _pose(h.side, want))
+		hand.add_pose_override(self, 20, _hold_pose(h.side))
+		hand.force_grip_trigger(want, want)
 
 
-func _pose(side: String, pose: String) -> XRToolsHandPoseSettings:
-	var key := side + ":" + pose
-	if not _poses.has(key):
-		var anim: Animation = load("res://addons/godot-xr-tools/hands/animations/%s/%s.res" % [side, pose])
+## How far the glove closes round a book this thick (0 open, 1 fist).
+static func grip_for(thickness: float) -> float:
+	return clampf(0.8 - (thickness - 0.024) * 8.5, 0.35, 0.9)
+
+
+func _hold_pose(side: String) -> XRToolsHandPoseSettings:
+	if not _poses.has(side):
 		var ps := XRToolsHandPoseSettings.new()
-		ps.open_pose = anim
-		ps.closed_pose = anim
-		_poses[key] = ps
-	return _poses[key]
+		ps.open_pose = load("res://addons/godot-xr-tools/hands/animations/%s/%s.res" % [side, HOLD_OPEN])
+		ps.closed_pose = load("res://addons/godot-xr-tools/hands/animations/%s/%s.res" % [side, HOLD_CLOSED])
+		_poses[side] = ps
+	return _poses[side]
 
 
 ## The book touching this hand's palm, if any (headset only).
