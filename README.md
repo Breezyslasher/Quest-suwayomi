@@ -52,7 +52,7 @@ Reach out and touch a book with your hand, then squeeze grip to take it: your fi
 
 ### Moving a series to another category
 
-Carry a book to another category's bookcase and let go of it gently in front of the shelves (a throw still flies): it goes on the end of that bookcase, the books it left close up, and the series moves to that category on your Suwayomi server. On the Library bookcase it leaves its categories. Other categories the series is in are kept. If the server says no, the book goes back where it came from and the bookcase shows why.
+Carry a book to another category's bookcase and let go of it gently in front of the shelves (a throw still flies): it goes on the end of that bookcase, the books it left close up, and the series moves to that category on your Suwayomi server. The Library bookcase doesn't take books from other categories (the book goes back to its own shelf). Other categories the series is in are kept. If the server says no, the book goes back where it came from and the bookcase shows why.
 
 ## Spine styles
 

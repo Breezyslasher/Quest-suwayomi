@@ -80,6 +80,26 @@ func build(width: float, height: float, color: Color) -> void:
 	visible = false
 
 
+## The outside of the open book, seen from behind: the front cover on the
+## right half (manga open from the right), the back cover on the left, and
+## the spine between them with its title.
+func dress(front: Material, back: Material, spine: Material, title: Label3D, volume: Label3D, thickness: float) -> void:
+	var z := -0.0052  # just behind the boards
+	var f := _quad(_halves.right.root, Vector2(page_w, page_h), Vector3(page_w / 2.0, 0, z), front)
+	f.rotation.y = PI
+	f.name = "FrontCover"
+	var b := _quad(_halves.left.root, Vector2(page_w, page_h), Vector3(-page_w / 2.0, 0, z), back)
+	b.rotation.y = PI
+	b.name = "BackCover"
+	var s := _quad(self, Vector2(thickness, page_h), Vector3(0, 0, z - 0.0006), spine)
+	s.rotation.y = PI
+	s.name = "Spine"
+	for l in [title, volume]:
+		if l != null:
+			var copy := (l as Label3D).duplicate() as Label3D
+			s.add_child(copy)
+
+
 func _page_material() -> StandardMaterial3D:
 	var m := Mats.flat(Color(Settings.page_brightness, Settings.page_brightness, Settings.page_brightness))
 	m.cull_mode = BaseMaterial3D.CULL_BACK

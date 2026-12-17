@@ -500,6 +500,11 @@ func open() -> void:
 		_open.name = "Open"
 		add_child(_open)
 		_open.build(WIDTH, HEIGHT, _colors.spine)
+		# The outside shows the real covers and spine (the same materials as
+		# the closed book, so they fill in as their images arrive).
+		_open.dress(_cover_mat, _back_mat, _spine_face_mat, _spine_label, _volume_label, thickness)
+		if not _back_built:
+			_build_back()
 		_open.chapter_read.connect(_on_chapter_read)
 	_closed.visible = false
 	_body.collision_layer = 0

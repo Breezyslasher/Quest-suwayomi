@@ -322,7 +322,8 @@ func case_at(global_point: Vector3) -> Bookcase:
 
 
 ## A book let go at a bookcase goes on it. Put on another category's
-## bookcase, the series moves to that category on the server too. Returns
+## bookcase, the series moves to that category on the server too (but not
+## onto the Library bookcase). Returns
 ## false when the book wasn't let go at a bookcase.
 func try_reshelve(book: Book) -> bool:
 	var target := case_at(book.global_position)
@@ -330,6 +331,11 @@ func try_reshelve(book: Book) -> bool:
 	if target == null or source == null or not is_instance_valid(source):
 		return false
 	if target == source or target.category_id == source.category_id:
+		book.return_to_shelf()
+		return true
+	if target.category_id == 0:
+		# The Library bookcase doesn't take books from other categories.
+		target.flash("Library only holds series with no category")
 		book.return_to_shelf()
 		return true
 	for b in target.books:

@@ -80,6 +80,7 @@ func _test_reshelve() -> void:
 	home.build([
 		{"id": 1, "name": "Reading", "mangas": [mk.call(1, "A"), mk.call(2, "B"), mk.call(3, "C")]},
 		{"id": 2, "name": "Done", "mangas": [mk.call(4, "D")]},
+		{"id": 0, "name": "Library", "mangas": [mk.call(5, "E")]},
 	])
 	for i in 10:
 		await get_tree().process_frame
@@ -118,6 +119,18 @@ func _test_reshelve() -> void:
 	await get_tree().create_timer(0.8).timeout
 	check(book.shelf_case == reading and reading.books.size() == 2 and done.books.size() == 2, "the server says no: it goes back to its old bookcase")
 	check(book.state == Book.State.SHELVED and book.global_position.distance_to(reading.to_global(Vector3.ZERO)) < 2.0, "and sits there again")
+
+	# The Library bookcase doesn't take books from other categories.
+	var library: Bookcase = home.cases[2]
+	answer.error = ""
+	book = reading.books[0]
+	var was := book.home
+	hand.global_position = library.to_global(Vector3(0.2, 1.0, Bookcase.DEPTH / 2.0 + 0.1))
+	book.grab(hand, null)
+	for i in 30:
+		await get_tree().process_frame
+	book.drop()
+	check(book.shelf_case == reading and library.books.size() == 1 and book.home == was, "let go at the Library bookcase, it goes back to its own shelf")
 	home.queue_free()
 	Book.reshelve = Callable()
 
