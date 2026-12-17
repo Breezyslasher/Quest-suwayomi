@@ -47,6 +47,18 @@ func cover(path: String) -> Dictionary:
 	return result
 
 
+## A cover as an Image (for building a back cover from it), decoded from the
+## disk cache on a worker thread. Not kept in memory.
+func cover_image(path: String) -> Image:
+	if path.is_empty():
+		return null
+	var bytes := await _bytes(Api.absolute(path))
+	if bytes.is_empty():
+		return null
+	var decoded := await _decode_async(bytes, 512, false)
+	return decoded.img
+
+
 ## A page image. Returns {"texture": ImageTexture or null, "aspect": width/height}.
 func page(url: String) -> Dictionary:
 	_tick += 1

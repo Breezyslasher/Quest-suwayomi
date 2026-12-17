@@ -61,8 +61,11 @@ var _badge: Node3D
 var _badge_label: Label3D
 var _ribbon: MeshInstance3D
 var _back_built := false
+## The front cover in use (Suwayomi's, or the volume cover from MangaDex).
+var _cover_url := ""
 var _hover := false
 var _hover_amount := 0.0
+var _hover_time := 0.0
 var _move: Tween
 var _scale := 1.0
 var _open_body: StaticBody3D
@@ -80,6 +83,8 @@ var _hand_velocity := Vector3.ZERO
 var _hand_spin := Vector3.ZERO
 ## 0 -> 1 as a taken book travels into the hand; at 1 it's locked to it.
 var _attach := 0.0
+## Held by the spine (true) or by the page edge.
+var _grip_spine := true
 
 
 static func thickness_for(chapter_count: int) -> float:
@@ -224,6 +229,7 @@ func _load_cover() -> void:
 		_cover_mat.albedo_texture = c.texture
 		_cover_mat.albedo_color = Color.WHITE
 		_set_spine_texture(c.texture)
+		_cover_url = str(manga.get("thumbnail", ""))
 	_apply_colors()
 	_load_volume_cover()
 
@@ -239,7 +245,11 @@ func _load_volume_cover() -> void:
 	if c.texture == null or not is_inside_tree():
 		return
 	_volume = float(info.get("volume", 0.0))
+	_cover_url = url
 	show_cover(c.texture, c.colors)
+	if _back_built:
+		_back_built = false  # rebuild the back from the new front
+		_build_back()
 
 
 ## Use this cover for the front and the spine.
@@ -392,57 +402,18 @@ func _on_chapter_read(_chapter_id: int) -> void:
 	update_progress_marks()
 
 
-## The back cover: title, author, genres and the description.
+## The back cover (design 2, "Solid Color"; see BackCover), built from the
+## front cover the first time the book is reached for or picked up.
 func _build_back() -> void:
 	if _back_built:
 		return
 	_back_built = true
-	var back := Node3D.new()
-	back.position = Vector3(0, 0, -thickness / 2.0 - 0.0006)
-	back.rotation.y = PI
-	_closed.add_child(back)
-	var text_color: Color = Color(0.95, 0.93, 0.88) if _colors.back.get_luminance() < 0.5 else Color(0.1, 0.1, 0.12)
-	var title := Mats.label(back, str(manga.get("title", "")), 0.00022, _colors.text if abs(_colors.text.get_luminance() - _colors.back.get_luminance()) > 0.3 else text_color, Vector3(0, HEIGHT / 2.0 - 0.02, 0), 48)
-	title.width = (WIDTH * 0.86) / 0.00022
-	title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	title.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	var bits: Array = []
-	if not str(manga.get("author", "")).is_empty():
-		bits.append(str(manga.author))
-	if not (manga.get("genres", []) as Array).is_empty():
-		bits.append(", ".join(PackedStringArray((manga.genres as Array).slice(0, 4))))
-	var by := Mats.label(back, "  ·  ".join(PackedStringArray(bits)), 0.00014, text_color.darkened(0.15), Vector3(0, HEIGHT / 2.0 - 0.052, 0), 40)
-	by.width = (WIDTH * 0.86) / 0.00014
-	by.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	by.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	_fit_description(back, clean_description(str(manga.get("description", ""))), text_color)
-	var chapters := Mats.label(back, "%d chapters  ·  %d unread" % [int(manga.get("chapter_count", 0)), int(manga.get("unread", 0))], 0.00014, text_color.darkened(0.2), Vector3(0, -HEIGHT / 2.0 + 0.012, 0), 40)
-	chapters.name = "Counts"
-
-
-## The blurb, fitted between the byline and the chapter count: as large as
-## it can be, shrinking for long blurbs, and cut short only as a last resort.
-func _fit_description(back: Node3D, text: String, color: Color) -> void:
-	if text.is_empty():
-		text = "No description."
-	var fs := 40
-	var font := ThemeDB.fallback_font
-	var top := HEIGHT / 2.0 - 0.07
-	var room := top - (-HEIGHT / 2.0 + 0.022)  # down to just above the counts
-	var w := WIDTH * 0.86
-	var px := 0.000125
-	while px > 0.00008 and font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, w / px, fs).y * px > room:
-		px *= 0.94
-	while text.length() > 40 and font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, w / px, fs).y * px > room:
-		text = text.left(int(text.length() * 0.9)).strip_edges() + "…"
-	# Label3D puts the left edge of left-aligned text at its origin, so start
-	# at the left margin, not the middle.
-	var desc := Mats.label(back, text, px, color, Vector3(-w / 2.0, top, 0), fs)
-	desc.name = "Description"
-	desc.width = w / px
-	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	desc.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	var url := _cover_url
+	var tex := await BackCover.texture_for(self, manga, url)
+	if tex == null or not is_inside_tree() or url != _cover_url:
+		return
+	_back_mat.albedo_texture = tex
+	_back_mat.albedo_color = Color.WHITE
 
 
 ## Descriptions copied from sources often carry markdown, link lists and
@@ -470,10 +441,12 @@ func set_hovered(on: bool) -> void:
 	_hover = on
 	if on:
 		_set_full_detail(true)
+	_hover_time = 0.0
 
 
-func grab(hand: Node3D, head_node: Node3D) -> void:
+func grab(hand: Node3D, head_node: Node3D, by_spine: bool = true) -> void:
 	holder = hand
+	_grip_spine = by_spine
 	head = head_node
 	state = State.HELD
 	_hover = false
@@ -634,6 +607,11 @@ func return_to_shelf() -> void:
 func _process(delta: float) -> void:
 	match state:
 		State.SHELVED:
+			if _hover and not _back_built:
+				# Lingering on a book: get its back cover ready.
+				_hover_time += delta
+				if _hover_time > 0.35:
+					_build_back()
 			var target := 1.0 if _hover else 0.0
 			if not is_equal_approx(_hover_amount, target):
 				_hover_amount = move_toward(_hover_amount, target, delta * 6.0)
@@ -664,18 +642,19 @@ func _process(delta: float) -> void:
 				return_to_shelf()  # fell out of the world
 
 
-## How a closed book sits in a hand (OpenXR grip pose): fingers round the
-## open edge (the page side), so the spine and its title face out where you
-## can read them. The top of the book points forward in both hands (so the
-## title reads the right way up); hands are mirror images and a book isn't,
-## so the left hand shows the front cover on top and the right hand the
-## back. The grip's +X points out of the left palm and into the right.
-static func palm_hold(left: bool) -> Transform3D:
-	var bx := Vector3(1, 0, 0) if left else Vector3(-1, 0, 0)  # spine side, away from the palm
+## How a closed book sits in a hand (OpenXR grip pose): fingers round
+## whichever long edge you took it by (the spine, or the page edge) with the
+## rest of the book out of the palm. The top of the book points forward in
+## both hands so the title reads the right way up; hands are mirror images
+## and a book isn't, so one hand shows the front cover on top and the other
+## the back. The grip's +X points out of the left palm and into the right.
+static func palm_hold(left: bool, by_spine: bool = true) -> Transform3D:
+	var out := Vector3(1, 0, 0) if left else Vector3(-1, 0, 0)  # out of the palm
+	var bx := -out if by_spine else out  # the spine side
 	var by := Vector3(0, 0, -1)  # top of the book: forward, out of the fist
 	var bz := bx.cross(by)
-	# Page edge 1.2 cm inside the fist; the rest of the book out of the palm.
-	return Transform3D(Basis(bx, by, bz), bx * (WIDTH / 2.0 - 0.012))
+	# The gripped edge 1.2 cm inside the fist; the rest of the book out of the palm.
+	return Transform3D(Basis(bx, by, bz), out * (WIDTH / 2.0 - 0.012))
 
 
 ## The hand's speed and spin, smoothed, so a dropped book carries on moving.
@@ -699,7 +678,7 @@ func _held_transform() -> Transform3D:
 	var hand := holder.global_transform
 	if not is_open:
 		if holder is XRController3D:
-			return hand * palm_hold(str((holder as XRController3D).tracker).begins_with("left"))
+			return hand * palm_hold(str((holder as XRController3D).tracker).begins_with("left"), _grip_spine)
 		return hand * Transform3D(Basis.IDENTITY, Vector3(0, 0.06, -0.1))
 	if head is Camera3D and not head is XRCamera3D:
 		# Desktop: centred in view, far enough away for the whole spread to fit.

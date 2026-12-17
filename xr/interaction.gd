@@ -162,7 +162,7 @@ func _take(h: HandInput, book: Book) -> void:
 	for side in _state:
 		if _state[side].held == book:
 			_state[side].held = null
-	book.grab(h.hold, player.head)
+	book.grab(h.hold, player.head, _takes_spine(h, book))
 	_state[h.side].held = book
 	# A heavier book gives a stronger bump as you take it.
 	h.pulse(clampf(0.2 + book.mass() * 0.6, 0.2, 0.75), 0.05)
@@ -227,6 +227,18 @@ func _hold_pose(side: String) -> XRToolsHandPoseSettings:
 		ps.closed_pose = load("res://addons/godot-xr-tools/hands/animations/%s/%s.res" % [side, HOLD_CLOSED])
 		_poses[side] = ps
 	return _poses[side]
+
+
+## Hold the book by the edge the hand took it by: the spine, unless the hand
+## is nearer the page edge. (The laser always takes it by the spine, which is
+## what faces you on a shelf.)
+func _takes_spine(h: HandInput, book: Book) -> bool:
+	if h.desktop or h.hold == null:
+		return true
+	var local := book.global_transform.affine_inverse() * h.hold.global_position
+	if absf(local.x) > Book.WIDTH * 0.75 or local.length() > 0.3:
+		return true  # not touching it: taken with the laser
+	return local.x >= 0.0
 
 
 ## The book touching this hand's palm, if any (headset only).
