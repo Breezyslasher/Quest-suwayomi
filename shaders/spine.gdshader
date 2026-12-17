@@ -5,7 +5,8 @@ shader_type spatial;
 //   style 1 "Blurred Art": a blurred, darkened slice from the middle of the
 //                          cover, with two thin white lines.
 // The cover texture is the one already loaded for the front: no new textures.
-render_mode cull_back;
+// Two-sided: from the gap above or below the pages its back must not vanish.
+render_mode cull_disabled;
 
 uniform sampler2D cover_tex : source_color, filter_linear_mipmap, repeat_disable;
 uniform bool has_cover = false;

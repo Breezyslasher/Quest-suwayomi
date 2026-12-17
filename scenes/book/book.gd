@@ -110,8 +110,9 @@ func _ready() -> void:
 	_closed.name = "Closed"
 	add_child(_closed)
 	var t := thickness
-	# Page block, cream, slightly inset from the covers.
-	Mats.box(_closed, Vector3(WIDTH - 0.006, HEIGHT - 0.008, t - 0.003), Vector3(-0.003, 0, 0), _page_edge_material())
+	# Page block, inset from the covers at the top, bottom and fore-edge and
+	# flush with the spine, so there is no gap behind the spine to see through.
+	Mats.box(_closed, Vector3(WIDTH - 0.006, HEIGHT - 0.008, t - 0.003), Vector3(0.003, 0, 0), _page_edge_material())
 	_cover_mat = StandardMaterial3D.new()
 	_cover_mat.albedo_color = Color(0.55, 0.55, 0.6)
 	_cover_mat.roughness = 0.45
@@ -177,7 +178,7 @@ static func _page_edge_material() -> ShaderMaterial:
 	if _page_edge == null:
 		_page_edge = ShaderMaterial.new()
 		_page_edge.shader = PAGE_EDGE_SHADER
-		# The block is offset 3 mm from the book's centre; its spine side is here.
+		# The block's spine side, in its own (centred) mesh space.
 		_page_edge.set_shader_parameter("spine_x", (WIDTH - 0.006) / 2.0)
 	return _page_edge
 
