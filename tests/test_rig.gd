@@ -504,7 +504,9 @@ func _test_corners() -> void:
 			shelves.append({"id": c + 1, "name": "C%d" % c, "mangas": ms})
 		home.build(shelves)
 		var boxes: Array[Rect2] = []
+		var floors: Array[bool] = []
 		for bc: Bookcase in home.cases:
+			floors.append(bc.global_position.y > 2.5)
 			var w := bc.width() + 0.1
 			var a: Vector3 = bc.global_transform * Vector3(-w / 2.0, 0, -Bookcase.DEPTH / 2.0)
 			var b: Vector3 = bc.global_transform * Vector3(w / 2.0, 0, Bookcase.DEPTH / 2.0 + 0.09)
@@ -512,7 +514,7 @@ func _test_corners() -> void:
 		var bad := 0
 		for i in boxes.size():
 			for j in range(i + 1, boxes.size()):
-				if boxes[i].grow(-0.001).intersects(boxes[j]):
+				if floors[i] == floors[j] and boxes[i].grow(-0.001).intersects(boxes[j]):
 					bad += 1
 		if bad > 0:
 			print("    %d series: %d overlapping pairs" % [n, bad])
@@ -625,11 +627,54 @@ func _test_treehouse(home: HomeRoom, n: int) -> void:
 	feet = p.head.global_position - Vector3(0, Player.EYE, 0)
 	check(absf(feet.y) < 0.02 and l.holds(feet), "treehouse: and climbs back down (feet %s)" % feet)
 	p.queue_free()
+	await _test_upstairs_shelves(home, n)
 	var upper := 0
 	for w: RoomWindow in home.windows:
 		if w.global_position.y > 2.5:
 			upper += 1
 	check(upper == 5, "treehouse: windows and a balcony door upstairs")
+
+
+## Upstairs bookcases: empty until you pick a category for one; then that
+## category's books go up there (what doesn't fit stays downstairs), and the
+## sign picks the next category.
+func _test_upstairs_shelves(home: HomeRoom, n: int) -> void:
+	var saved: Dictionary = Settings.upstairs_shelves.duplicate()
+	var up := func() -> Array:
+		return home.cases.filter(func(bc: Bookcase) -> bool: return bc.global_position.y > 2.5)
+	var ups: Array = up.call()
+	check(ups.size() == 3 and ups.all(func(bc: Bookcase) -> bool: return bc.category_id == -1 and bc.mangas.is_empty() and bc.get_node_or_null("Pick") != null), "treehouse (%d series): three empty bookcases upstairs to fill" % n)
+	var cat3 := func() -> int:
+		var count := 0
+		for bc: Bookcase in home.cases:
+			if bc.category_id == 3:
+				count += bc.mangas.size()
+		return count
+	var want: int = cat3.call()
+	Settings.upstairs_shelves = {"den": 3}
+	home.build(home._shelves)
+	var den: Bookcase = null
+	for bc: Bookcase in up.call():
+		if (bc.get_node("Pick") as HomeRoom.ShelfPicker).spot == "den":
+			den = bc
+	check(den != null and den.category_id == 3 and den.mangas.size() > 0 and den.has_room_for({}) == den.has_room_for({}), "treehouse (%d series): a category on the den's bookcase" % n)
+	check(cat3.call() == want, "treehouse (%d series): every series still has a place (%d of %d)" % [n, cat3.call(), want])
+	if n <= 10:
+		check(home.cases.filter(func(bc: Bookcase) -> bool: return bc.category_id == 3).size() == 1, "treehouse: a small category goes upstairs whole")
+	else:
+		check(Bookcase.capacity_columns(den.mangas) <= den.columns, "treehouse: a big category fills the den's bookcase, the rest downstairs")
+	# Point at the sign and press: the next category, skipping ones already up.
+	Settings.upstairs_shelves = {"den": 3, "bedroom": 4}
+	home.build(home._shelves)
+	for bc: Bookcase in up.call():
+		var pick := bc.get_node("Pick") as HomeRoom.ShelfPicker
+		if pick.spot == "den":
+			pick.press()
+			break
+	check(int(Settings.upstairs_shelves.den) == 5, "treehouse: pressing the sign moves on to the next category (not one already upstairs)")
+	Settings.upstairs_shelves = saved
+	Settings.save_settings()
+	home.build(home._shelves)
 
 
 func _test_rooms() -> void:
@@ -653,11 +698,12 @@ func _test_rooms() -> void:
 			check(home.theme_name == theme and home.windows.size() == want[theme], "%s (%d series): built with %d windows" % [theme, n, want[theme]])
 			var clash := 0
 			for w: RoomWindow in home.windows:
-				if w.global_position.y > 2.5:
-					continue  # upstairs, above the bookcases
+				var upstairs := w.global_position.y > 2.5
 				var span := w.global_basis * Vector3(w.opening.x / 2.0 + 0.1, 0, 0.6)
 				var wr := Rect2(Vector2(w.global_position.x - absf(span.x), w.global_position.z - absf(span.z)), Vector2(absf(span.x), absf(span.z)) * 2.0)
 				for bc: Bookcase in home.cases:
+					if (bc.global_position.y > 2.5) != upstairs:
+						continue  # a different floor
 					var bw := bc.width()
 					var a: Vector3 = bc.global_transform * Vector3(-bw / 2.0, 0, -Bookcase.DEPTH / 2.0)
 					var b: Vector3 = bc.global_transform * Vector3(bw / 2.0, 0, Bookcase.DEPTH / 2.0)
@@ -699,7 +745,8 @@ func _test_rooms() -> void:
 	home2.build([{"id": 1, "name": "A", "mangas": [{"id": 1, "title": "x", "thumbnail": "", "chapter_count": 10, "categories": []}]}])
 	Settings.room_theme = "treehouse"
 	home2.apply_settings()
-	check(home2.theme_name == "treehouse" and home2.cases.size() == 1 and home2.cases[0].mangas.size() == 1, "switching rooms keeps the books")
+	var filled := home2.cases.filter(func(bc: Bookcase) -> bool: return bc.category_id >= 0)
+	check(home2.theme_name == "treehouse" and filled.size() == 1 and filled[0].mangas.size() == 1, "switching rooms keeps the books")
 	home2.queue_free()
 	Settings.room_theme = saved[0]
 	Settings.season = saved[1]

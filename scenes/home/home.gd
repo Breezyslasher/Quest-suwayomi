@@ -41,6 +41,8 @@ var _building_upper := false
 var _on_floor := -1
 ## Bedside and other reading lamps, as bright as the main lamp.
 var _reading_lights: Array[Light3D] = []
+## The upstairs shelves this room was built with.
+var _built_upstairs := {}
 var _static: Node3D
 ## Bumped on every build, so a slower earlier build stops adding books.
 var _generation := 0
@@ -111,6 +113,7 @@ func build(shelves: Array) -> void:
 	_fireplace = null
 	_lamp = null
 	_shelves = shelves
+	_built_upstairs = Settings.upstairs_shelves.duplicate()
 	theme_name = RoomTheme.valid(Settings.room_theme)
 	season_name = Settings.season_now()
 	_theme = RoomTheme.data(theme_name)
@@ -121,20 +124,33 @@ func build(shelves: Array) -> void:
 	_static.name = "Room"
 	add_child(_static)
 
-	# Split very large categories into several cases, then size the room so
-	# everything fits on the left, back and right walls.
+	# Categories put on the treehouse's upstairs bookcases go up there (as
+	# much as fits; the rest stays down here). The rest: very large
+	# categories split into several cases, then the room sized so everything
+	# fits on the left, back and right walls.
+	var spots := _upstairs_spots() if theme_name == "treehouse" else []
+	var up_pieces: Array = []  # [spot, piece]
 	var pieces: Array = []
 	for shelf in shelves:
-		var cols := Bookcase.capacity_columns(shelf.mangas)
+		var id := int(shelf.get("id", 0))
+		var mangas: Array = shelf.mangas
+		for spot: Dictionary in spots:
+			if Settings.upstairs_shelves.get(spot.name, -1) == id:
+				var n := _fitting(mangas, int(spot.cols))
+				up_pieces.append([spot, {"title": shelf.name, "id": id, "mangas": mangas.slice(0, n), "columns": int(spot.cols)}])
+				mangas = mangas.slice(n)
+		if mangas.is_empty():
+			continue
+		var cols := Bookcase.capacity_columns(mangas)
 		var max_cols := 5
 		if cols <= max_cols:
-			pieces.append({"title": shelf.name, "id": int(shelf.get("id", 0)), "mangas": shelf.mangas, "columns": cols})
+			pieces.append({"title": shelf.name, "id": id, "mangas": mangas, "columns": cols})
 		else:
-			var per := int(ceil(float(shelf.mangas.size()) / ceil(float(cols) / max_cols)))
+			var per := int(ceil(float(mangas.size()) / ceil(float(cols) / max_cols)))
 			var part := 1
-			for i in range(0, shelf.mangas.size(), per):
-				var chunk: Array = shelf.mangas.slice(i, i + per)
-				pieces.append({"title": "%s (%d)" % [shelf.name, part], "id": int(shelf.get("id", 0)), "mangas": chunk, "columns": Bookcase.capacity_columns(chunk)})
+			for i in range(0, mangas.size(), per):
+				var chunk: Array = mangas.slice(i, i + per)
+				pieces.append({"title": "%s (%d)" % [shelf.name, part], "id": id, "mangas": chunk, "columns": Bookcase.capacity_columns(chunk)})
 				part += 1
 	var total := 0.0
 	for p in pieces:
@@ -144,6 +160,7 @@ func build(shelves: Array) -> void:
 	_build_shell()
 	_build_furniture()
 	_place_cases(pieces)
+	_place_upstairs(spots, up_pieces)
 	_build_outdoors()
 	_fill_shelves()
 	apply_lighting(Settings.lighting)
@@ -152,7 +169,7 @@ func build(shelves: Array) -> void:
 ## Settings changed: a new room is built, a new season dressed outside, and
 ## the light set.
 func apply_settings() -> void:
-	if RoomTheme.valid(Settings.room_theme) != theme_name:
+	if RoomTheme.valid(Settings.room_theme) != theme_name or (theme_name == "treehouse" and Settings.upstairs_shelves != _built_upstairs):
 		build(_shelves)
 		return
 	if Settings.season_now() != season_name:
@@ -571,6 +588,107 @@ func _furnish_treehouse() -> void:
 		y -= 0.35
 
 
+## The treehouse's bookcase spots upstairs: [{name, label, cols, pos, yaw}].
+## Each is sized for the smallest room, so it always fits.
+func _upstairs_spots() -> Array:
+	var h := size / 2.0
+	var hm := MIN_SIZE / 2.0
+	var u := UPPER_Y
+	var off := Bookcase.DEPTH / 2.0 + WALL_INSET
+	return [
+		{"name": "den", "label": "Den", "cols": _cols_for(hm - 0.45),
+			"pos": Vector3((0.25 + h - 0.2) / 2.0, u, 0.05 + off), "yaw": 0.0},
+		{"name": "bedroom", "label": "Bedroom", "cols": _cols_for(hm - 1.5),
+			"pos": Vector3(h - off, u, (-h + 0.3 - 1.2) / 2.0), "yaw": -PI / 2.0},
+		{"name": "bedside", "label": "Bedroom window", "cols": _cols_for(hm - 1.35),
+			"pos": Vector3(-h + off, u, (-(h - 1.55) - 0.2) / 2.0), "yaw": PI / 2.0},
+	]
+
+
+## How many columns of bookcase fit a stretch of wall (with its cornice).
+static func _cols_for(length: float) -> int:
+	var c := 1
+	while Bookcase.width_for(c + 1) + 0.2 <= length:
+		c += 1
+	return c
+
+
+## How many of these series (from the start) fit on `cols` columns.
+static func _fitting(mangas: Array, cols: int) -> int:
+	var per_column := (Bookcase.COLUMN_W - 0.04) * Bookcase.ROWS
+	var total := 0.0
+	for i in mangas.size():
+		total += Book.thickness_for(int(mangas[i].get("chapter_count", 0))) + Bookcase.BOOK_GAP
+		if int(ceil(total / per_column)) > cols:
+			return i
+	return mangas.size()
+
+
+## The upstairs bookcases: the category each shows, or an empty one. Point at
+## its sign and press to change it.
+func _place_upstairs(spots: Array, up_pieces: Array) -> void:
+	for spot: Dictionary in spots:
+		var piece := {"title": "Empty shelf", "id": -1, "mangas": [], "columns": int(spot.cols)}
+		for up: Array in up_pieces:
+			if (up[0] as Dictionary).name == spot.name:
+				piece = up[1]
+		var bc := _add_case(piece, spot.pos, float(spot.yaw))
+		bc.hint = "point here to change" if int(piece.id) >= 0 else "point here and press to pick a category"
+		bc.update_count()
+		var pick := ShelfPicker.new()
+		pick.name = "Pick"
+		pick.spot = str(spot.name)
+		pick.case = bc
+		var w := minf(bc.width() * 0.9, 2.0)
+		pick.area = Vector3(w, Bookcase.SIGN_H, 0.06)
+		pick.position = Vector3(0, Bookcase.height() + Bookcase.SIGN_H / 2.0 + 0.12, 0.04)
+		bc.add_child(pick)
+		pick.pressed.connect(cycle_upstairs.bind(pick.spot))
+
+
+## Put the next category on an upstairs bookcase (one not already up there),
+## or empty it after the last; then lay the house out again.
+func cycle_upstairs(spot: String) -> void:
+	var taken := {}
+	for k in Settings.upstairs_shelves:
+		if k != spot:
+			taken[int(Settings.upstairs_shelves[k])] = true
+	var order: Array = [-1]
+	for shelf in _shelves:
+		var id := int(shelf.get("id", 0))
+		if not taken.has(id):
+			order.append(id)
+	var now := int(Settings.upstairs_shelves.get(spot, -1))
+	var i := order.find(now)
+	var next: int = order[(i + 1) % order.size()]
+	Settings.upstairs_shelves[spot] = next
+	Settings.save_settings()
+	build(_shelves)
+	for bc: Bookcase in cases:
+		var pick := bc.get_node_or_null("Pick") as ShelfPicker
+		if pick != null and pick.spot == spot:
+			bc.flash("Now: %s" % bc.title if next >= 0 else "Emptied")
+
+
+## A bookcase's sign upstairs, as a button.
+class ShelfPicker extends UIButton:
+	var area := Vector3.ONE
+	var spot := ""
+	var case: Bookcase
+
+	func _ready() -> void:
+		var body := Mats.collider(self, area, Vector3.ZERO, UI_LAYER)
+		body.set_meta("ui_button", self)
+
+	func set_hovered(on: bool) -> void:
+		_hovered = on
+		if case != null and case.sign_label != null:
+			case.sign_label.modulate = Color(1.3, 1.15, 0.8) if on else Color.WHITE
+
+	func press() -> void:
+		pressed.emit()
+
+
 ## The treehouse's hatch between the floors, in the front-left of the room
 ## beside the trunk: x, z (as Rect2 x, y).
 func _hatch() -> Rect2:
@@ -708,19 +826,18 @@ func _build_upstairs() -> void:
 	var dresser := Mats.model(_static, "vintage_wooden_drawer_01", Vector3(h - 1.05, u, -0.53), PI)
 	Mats.collider(dresser, Vector3(1.72, 1.09, 0.9), Vector3(0, 0.55, 0), 1)
 	Mats.model(_static, "ornate_mirror_01", Vector3(h - 1.05, u + 1.7, -0.08), PI, 1.0, false)
-	var cabinet := Mats.model(_static, "painted_wooden_cabinet", Vector3(-h + 0.34, u, -0.8), PI / 2.0)
-	Mats.collider(cabinet, Vector3(1.19, 1.18, 0.62), Vector3(0, 0.59, 0), 1)
-	# Den: a wooden sofa, a little table, a bookshelf, and the barrel stove.
-	var sofa := Mats.model(_static, "painted_wooden_sofa", Vector3(h / 2.0, u, 0.45))
+	# Den: a wooden sofa under the side window with a little table before it,
+	# the barrel stove in the front corner, and (see _upstairs_spots) a
+	# bookcase on the inner wall.
+	var sofa := Mats.model(_static, "painted_wooden_sofa", Vector3(h - 0.42, u, h / 2.0 + 0.1), -PI / 2.0)
 	sofa.name = "Sofa"
-	Mats.collider(sofa, Vector3(2.4, 0.8, 0.75), Vector3(0, 0.4, 0), 1)
-	Mats.model(_static, "WoodenTable_02", Vector3(h - 0.25, u, 0.3))
-	Mats.model(_static, "Shelf_01", Vector3(0.19, u, h * 0.82), PI / 2.0)
-	var stove_at := Vector3(h - 0.5, u, h - 0.5)
-	Mats.model(_static, "barrel_stove", stove_at, -PI * 0.75)
+	Mats.collider(sofa, Vector3(0.75, 0.8, 2.4), Vector3(0, 0.4, 0), 1)
+	Mats.model(_static, "WoodenTable_02", Vector3(h - 1.25, u, h / 2.0 + 0.1))
+	var stove_at := Vector3(0.55, u, h - 0.55)
+	Mats.model(_static, "barrel_stove", stove_at, PI * 0.75)
 	Mats.box(_static, Vector3(0.12, UPPER_H + 0.4 - 0.86, 0.12), stove_at + Vector3(0, (UPPER_H + 0.4 + 0.86) / 2.0, 0), Mats.lit(Color(0.12, 0.12, 0.13), 0.5, 0.6))
 	var glow := OmniLight3D.new()
-	glow.position = stove_at + Vector3(-0.35, 0.5, -0.35)
+	glow.position = stove_at + Vector3(0.35, 0.5, -0.35)
 	glow.light_color = Color(1.0, 0.55, 0.25)
 	glow.light_energy = 0.9
 	glow.omni_range = 2.4
@@ -851,7 +968,7 @@ func _place_cases(pieces: Array) -> void:
 		side = 1 - side
 
 
-func _add_case(p: Dictionary, pos: Vector3, face: float) -> void:
+func _add_case(p: Dictionary, pos: Vector3, face: float) -> Bookcase:
 	var bc := Bookcase.new()
 	bc.title = p.title
 	bc.category_id = int(p.get("id", 0))
@@ -862,6 +979,7 @@ func _add_case(p: Dictionary, pos: Vector3, face: float) -> void:
 	bc.rotation.y = face
 	_static.add_child(bc)
 	cases.append(bc)
+	return bc
 
 
 ## Put the books on the shelves a few per frame, starting with the case you
@@ -985,6 +1103,10 @@ func try_reshelve(book: Book) -> bool:
 	if target == null or source == null or not is_instance_valid(source):
 		return false
 	if target == source or target.category_id == source.category_id:
+		book.return_to_shelf()
+		return true
+	if target.category_id < 0:
+		target.flash("Pick a category for this shelf first: point at its sign")
 		book.return_to_shelf()
 		return true
 	if target.category_id == 0:

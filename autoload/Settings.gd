@@ -30,6 +30,9 @@ var lighting := "evening"
 var room_theme := "study"
 ## "auto" (by today's date) or "spring", "summer", "autumn", "winter".
 var season := "auto"
+## Treehouse bookcases upstairs: spot name -> the category shown there
+## (-1 or missing: empty).
+var upstairs_shelves := {}
 
 # Covers
 ## Per-volume covers from MangaDex for series you track in Suwayomi.
@@ -102,6 +105,8 @@ func load_settings() -> void:
 	lighting = str(cfg.get_value("comfort", "lighting", "evening"))
 	room_theme = str(cfg.get_value("room", "theme", "study"))
 	season = str(cfg.get_value("room", "season", "auto"))
+	var up: Variant = cfg.get_value("room", "upstairs", {})
+	upstairs_shelves = up if up is Dictionary else {}
 	volume_covers = bool(cfg.get_value("covers", "volume_covers", true))
 	spine_style = str(cfg.get_value("covers", "spine_style", "edge_wrap"))
 	show_nsfw = bool(cfg.get_value("stores", "show_nsfw", false))
@@ -125,6 +130,7 @@ func save_settings() -> void:
 	cfg.set_value("comfort", "lighting", lighting)
 	cfg.set_value("room", "theme", room_theme)
 	cfg.set_value("room", "season", season)
+	cfg.set_value("room", "upstairs", upstairs_shelves)
 	cfg.set_value("covers", "volume_covers", volume_covers)
 	cfg.set_value("covers", "spine_style", spine_style)
 	cfg.set_value("stores", "show_nsfw", show_nsfw)

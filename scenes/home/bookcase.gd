@@ -22,6 +22,10 @@ var columns := 1
 var category_id := 0
 ## The books on these shelves, in the order of mangas.
 var books: Array[Book] = []
+## A line under the count on the sign ("point here to change").
+var hint := ""
+## The category's name on the sign.
+var sign_label: Label3D
 var _flash: Label3D
 var _flash_tween: Tween
 
@@ -62,7 +66,14 @@ func has_room_for(manga: Dictionary) -> bool:
 func update_count() -> void:
 	var count := get_node_or_null("Count") as Label3D
 	if count != null:
-		count.text = "%d series" % mangas.size()
+		count.text = _count_text()
+
+
+func _count_text() -> String:
+	var t := "%d series" % mangas.size() if category_id >= 0 else ""
+	if hint != "":
+		t = hint if t == "" else "%s  ·  %s" % [t, hint]
+	return t
 
 
 ## A short note above the sign ("Moved to ...").
@@ -157,7 +168,8 @@ func _build_sign(w: float, height: float) -> void:
 	# Letters about 12 cm tall, smaller only when a long name needs the room.
 	l.pixel_size = minf(0.0012, (board_w - 0.12) / maxf(1.0, tw))
 	l.outline_size = 0
-	var count := Mats.label(self, "%d series" % mangas.size(), 0.0005, Color(0.8, 0.68, 0.48), Vector3(0, y - 0.09, 0.034), 48)
+	sign_label = l
+	var count := Mats.label(self, _count_text(), 0.0005, Color(0.8, 0.68, 0.48), Vector3(0, y - 0.09, 0.034), 48)
 	count.font = Book.spine_font("edge_wrap")
 	count.name = "Count"
 

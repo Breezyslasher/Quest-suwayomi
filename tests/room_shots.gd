@@ -39,6 +39,10 @@ func _ready() -> void:
 	for run: Array in RUNS:
 		Settings.room_theme = run[0]
 		Settings.season = run[1]
+		# Winter in the treehouse: two categories up on the shelves upstairs.
+		Settings.upstairs_shelves = {}
+		if run[0] == "treehouse" and run[1] == "winter" and Library.shelves.size() >= 2:
+			Settings.upstairs_shelves = {"den": int(Library.shelves[0].get("id", 0)), "bedroom": int(Library.shelves[1].get("id", 0))}
 		Settings.lighting = run[2]
 		Settings.save_settings()
 		await _frames(30)
@@ -75,6 +79,7 @@ func _ready() -> void:
 			await _treehouse(home, cam, name)
 	Settings.room_theme = "study"
 	Settings.season = "auto"
+	Settings.upstairs_shelves = {}
 	Settings.lighting = "evening"
 	Settings.save_settings()
 	get_tree().quit()
@@ -89,7 +94,9 @@ func _treehouse(home: HomeRoom, cam: Camera3D, name: String) -> void:
 		"ladder": [Vector3(0.8, 1.6, h - 0.6), Vector3(-h, 2.0, h - 1.7)],
 		"bedroom": [Vector3(h - 0.6, u + 1.6, -0.5), Vector3(0, u + 0.7, -h + 0.5)],
 		"bedroom2": [Vector3(-h + 0.8, u + 1.6, -h + 0.6), Vector3(h, u + 1.0, -0.2)],
-		"den": [Vector3(0.5, u + 1.6, h - 0.4), Vector3(h, u + 0.7, 0.3)],
+		"den": [Vector3(0.9, u + 1.6, 1.0), Vector3(h, u + 0.7, h / 2.0 + 0.4)],
+		"denshelf": [Vector3(h - 1.0, u + 1.6, h - 0.6), Vector3(h / 2.0, u + 1.1, 0.2)],
+		"bedshelf": [Vector3(-0.6, u + 1.6, -h + 1.6), Vector3(h, u + 1.1, -h / 2.0 - 0.3)],
 		"landing": [Vector3(-0.5, u + 1.6, 0.4), Vector3(-h, u + 0.6, h - 1.2)],
 		"house": [Vector3(6.5, 4.5, h + 7.0), Vector3(0, 2.6, 0)],
 	}
