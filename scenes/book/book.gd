@@ -64,7 +64,8 @@ var _body: StaticBody3D
 var _colors := ImageCache.default_colors()
 var _cover_mat: StandardMaterial3D
 ## Plain colour for the boards' edges.
-var _spine_mat: StandardMaterial3D
+## The body: boards and pages in one mesh.
+var _block: MeshInstance3D
 ## The spine face, drawn from the cover texture (see spine.gdshader).
 var _spine_face_mat: ShaderMaterial
 var _back_mat: StandardMaterial3D
@@ -123,23 +124,20 @@ func _ready() -> void:
 	_closed.name = "Closed"
 	add_child(_closed)
 	var t := thickness
-	# Page block, inset from the covers at the top, bottom and fore-edge and
-	# flush with the spine, so there is no gap behind the spine to see through.
-	Mats.box(_closed, Vector3(WIDTH - 0.006, HEIGHT - 0.008, t - 0.003), Vector3(0.003, 0, 0), _page_edge_material())
+	# The book's body in one piece: cover-coloured boards on both sides and
+	# pages on the top, bottom and fore-edge (see page_edge.gdshader). It is
+	# always drawn, so the covers' sides show even on the shelf; only the
+	# cover pictures are left out there.
+	_block = Mats.box(_closed, Vector3(WIDTH, HEIGHT, t), Vector3.ZERO, _page_edge_material())
+	_block.set_instance_shader_parameter("half_t", t / 2.0)
 	_cover_mat = StandardMaterial3D.new()
 	_cover_mat.albedo_color = Color(0.55, 0.55, 0.6)
 	_cover_mat.roughness = 0.45
 	_cover_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	_spine_mat = StandardMaterial3D.new()
-	_spine_mat.albedo_color = _colors.spine
-	_spine_mat.roughness = 0.5
 	_back_mat = StandardMaterial3D.new()
 	_back_mat.albedo_color = _colors.back
 	_back_mat.roughness = 0.55
-	# Covers are thin boards so the book reads as solid from every side. (The
-	# spine face covers the spine side, so it needs no board of its own.)
-	_front_parts.append(Mats.box(_closed, Vector3(WIDTH, HEIGHT, 0.0015), Vector3(0, 0, t / 2.0 - 0.00075), _spine_mat))
-	_back_parts.append(Mats.box(_closed, Vector3(WIDTH, HEIGHT, 0.0015), Vector3(0, 0, -t / 2.0 + 0.00075), _spine_mat))
+	# The cover pictures lie just over the boards.
 	var front := _quad(_closed, Vector2(WIDTH, HEIGHT), Vector3(0, 0, t / 2.0 + 0.0002), _cover_mat)
 	front.name = "Cover"
 	_front_parts.append(front)
@@ -204,7 +202,7 @@ static func _page_edge_material() -> ShaderMaterial:
 		_page_edge = ShaderMaterial.new()
 		_page_edge.shader = PAGE_EDGE_SHADER
 		# The block's spine side, in its own (centred) mesh space.
-		_page_edge.set_shader_parameter("spine_x", (WIDTH - 0.006) / 2.0)
+		_page_edge.set_shader_parameter("spine_x", WIDTH / 2.0)
 	return _page_edge
 
 
@@ -298,7 +296,7 @@ func _set_spine_texture(texture: Texture2D) -> void:
 
 
 func _apply_colors() -> void:
-	_spine_mat.albedo_color = _colors.spine
+	_block.set_instance_shader_parameter("cover_color", _colors.spine)
 	_back_mat.albedo_color = _colors.back
 	_spine_face_mat.set_shader_parameter("base_color", _colors.spine)
 
