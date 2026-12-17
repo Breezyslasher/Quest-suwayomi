@@ -7,7 +7,7 @@ signal server_pressed
 signal reload_pressed
 
 const W := 0.26
-const H := 0.3
+const H := 0.315
 
 var _rtl: UIButton
 var _spread: UIButton
@@ -15,6 +15,7 @@ var _light: UIButton
 var _covers: UIButton
 var _move: UIButton
 var _turn: UIButton
+var _spine: UIButton
 var _status: Label3D
 
 
@@ -61,7 +62,13 @@ func _ready() -> void:
 	_turn.pressed.connect(func() -> void:
 		Settings.snap_turn = not Settings.snap_turn
 		_save())
-	var hint := Mats.label(self, "Stick on the book hand: left/right turns pages, up/down resizes.", 0.00026, Color(0.6, 0.62, 0.7), Vector3(0, y - step * 4 + 0.004, 0), 34)
+	# Spine look: swaps every book on the shelves in place.
+	_spine = UIButton.make(self, "", Vector2(W * 0.93, 0.034), Vector3(0, y - step * 4, 0), Color(0.35, 0.28, 0.42))
+	_spine.pressed.connect(func() -> void:
+		var styles: Array = Settings.SPINE_STYLES
+		Settings.spine_style = styles[(styles.find(Settings.spine_style) + 1) % styles.size()]
+		_save())
+	var hint := Mats.label(self, "Stick on the book hand: left/right turns pages, up/down resizes.", 0.00026, Color(0.6, 0.62, 0.7), Vector3(0, y - step * 5 + 0.004, 0), 34)
 	hint.width = W / 0.00026 * 0.9
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -84,3 +91,4 @@ func _refresh() -> void:
 	_covers.text = "Volume covers" if Settings.volume_covers else "Plain covers"
 	_move.text = "Smooth move" if Settings.smooth_movement else "Teleport only"
 	_turn.text = "Snap turn" if Settings.snap_turn else "Smooth turn"
+	_spine.text = "Spines: Edge wrap" if Settings.spine_style == "edge_wrap" else "Spines: Blurred art"

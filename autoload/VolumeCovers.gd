@@ -44,22 +44,34 @@ func _ready() -> void:
 
 ## The URL of the cover for the volume you're up to in this series, or "".
 func cover_url(manga: Dictionary) -> String:
+	var info := await cover_info(manga)
+	return str(info.get("url", ""))
+
+
+## {url, volume} for the cover of the volume you're up to, or {} when there's
+## none. `volume` is the volume that cover belongs to.
+func cover_info(manga: Dictionary) -> Dictionary:
 	if not Settings.volume_covers:
-		return ""
+		return {}
 	var uuid := await find(manga)
 	if uuid.is_empty():
-		return ""
+		return {}
 	var vols := await volumes(uuid)
 	var covers: Array = vols.get("covers", [])
 	if covers.is_empty():
-		return ""
+		return {}
 	var chapter := float(manga.get("progress_chapter", 1.0))
 	var ranges: Array = vols.get("ranges", [])
 	var volume := volume_for_chapter(ranges, chapter) if not ranges.is_empty() else estimate_volume(covers, chapter, int(manga.get("chapter_count", 0)))
 	var file := pick_cover(covers, volume, str(vols.get("lang", "ja")))
 	if file.is_empty():
-		return ""
-	return "%s/covers/%s/%s.512.jpg" % [uploads_base, uuid, file]
+		return {}
+	var picked := volume
+	for c in covers:
+		if str(c.file) == file:
+			picked = float(c.volume)
+			break
+	return {"url": "%s/covers/%s/%s.512.jpg" % [uploads_base, uuid, file], "volume": picked}
 
 
 # ------------------------------------------------------------------ matching

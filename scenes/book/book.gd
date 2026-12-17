@@ -12,8 +12,18 @@ enum State { SHELVED, HELD, FLOATING, RETURNING }
 const BOOK_LAYER := 2
 const WIDTH := 0.128
 const HEIGHT := 0.182
-## Height of the cover-art strip at the foot of the spine.
-const SPINE_ART_H := 0.05
+const SPINE_SHADER := preload("res://shaders/spine.gdshader")
+const SANS_FONT := preload("res://assets/fonts/Oswald.ttf")
+const SERIF_FONT := preload("res://assets/fonts/NotoSerifDisplay.ttf")
+
+## Title area of each spine style, as fractions of the spine: across the
+## width (x0, x1) and down the height (y0, y1, from the top).
+const TITLE_AREA := {
+	"edge_wrap": [0.15, 0.85, 0.07, 0.79],
+	"blurred_art": [0.1, 0.9, 0.08, 0.82],
+}
+
+static var _fonts := {}
 
 var manga: Dictionary = {}
 var thickness := 0.025
@@ -31,12 +41,16 @@ var _open: OpenBook
 var _body: StaticBody3D
 var _colors := ImageCache.default_colors()
 var _cover_mat: StandardMaterial3D
+## Plain colour for the boards' edges.
 var _spine_mat: StandardMaterial3D
+## The spine face, drawn from the cover texture (see spine.gdshader).
+var _spine_face_mat: ShaderMaterial
 var _back_mat: StandardMaterial3D
 var _spine_label: Label3D
-## A strip of the volume cover's art at the foot of the spine.
-var _spine_art: MeshInstance3D
-var _spine_art_mat: StandardMaterial3D
+## Volume number at the foot of a Blurred Art spine.
+var _volume_label: Label3D
+var _volume := 0.0
+var _style := ""
 var _badge: Node3D
 var _badge_label: Label3D
 var _ribbon: MeshInstance3D
@@ -87,26 +101,21 @@ func _ready() -> void:
 	var back := _quad(_closed, Vector2(WIDTH, HEIGHT), Vector3(0, 0, -t / 2.0 - 0.0002), _back_mat)
 	back.rotation.y = PI
 	back.name = "Back"
-	var spine := _quad(_closed, Vector2(t, HEIGHT), Vector3(WIDTH / 2.0 + 0.0002, 0, 0), _spine_mat)
+	_spine_face_mat = ShaderMaterial.new()
+	_spine_face_mat.shader = SPINE_SHADER
+	_spine_face_mat.set_shader_parameter("spine_ratio", t / WIDTH)
+	var spine := _quad(_closed, Vector2(t, HEIGHT), Vector3(WIDTH / 2.0 + 0.0002, 0, 0), _spine_face_mat)
 	spine.rotation.y = PI / 2.0
 	spine.name = "Spine"
-	_spine_label = Label3D.new()
-	_spine_label.shaded = false
-	_spine_label.double_sided = false
-	_spine_label.font_size = 64
-	_spine_label.outline_size = 8
-	_spine_label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
-	_spine_label.position = Vector3(0, 0.004, 0.0004)
+	_spine_label = _spine_text(spine)
 	_spine_label.rotation.z = -PI / 2.0
-	spine.add_child(_spine_label)
-	_spine_art_mat = StandardMaterial3D.new()
-	_spine_art_mat.roughness = 0.5
-	_spine_art_mat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS_ANISOTROPIC
-	_spine_art = _quad(spine, Vector2(t - 0.002, SPINE_ART_H), Vector3(0, -HEIGHT / 2.0 + SPINE_ART_H / 2.0 + 0.007, 0.0003), _spine_art_mat)
-	_spine_art.name = "SpineArt"
-	_spine_art.visible = false
-	_fit_spine_title()
-	_build_badge(spine)
+	_volume_label = _spine_text(spine)
+	_volume_label.position = Vector3(0, HEIGHT * (0.5 - 0.91), 0.0004)
+	_apply_spine_style()
+	_build_badge()
+	Settings.changed.connect(func() -> void:
+		if Settings.spine_style != _style:
+			_apply_spine_style())
 
 	_body = Mats.collider(_closed, Vector3(WIDTH, HEIGHT, t), Vector3.ZERO, BOOK_LAYER)
 	_body.set_meta("book", self)
@@ -118,6 +127,33 @@ func _ready() -> void:
 	_open.chapter_read.connect(_on_chapter_read)
 	_apply_colors()
 	_load_cover()
+
+
+func _spine_text(spine: Node3D) -> Label3D:
+	var l := Label3D.new()
+	l.shaded = false
+	l.double_sided = false
+	l.font_size = 64
+	l.outline_size = 0
+	l.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	l.position.z = 0.0004
+	spine.add_child(l)
+	return l
+
+
+## Bold condensed sans (Edge Wrap) or bold condensed serif (Blurred Art).
+static func spine_font(style: String) -> Font:
+	if not _fonts.has(style):
+		var f := FontVariation.new()
+		var serif := style == "blurred_art"
+		f.base_font = SERIF_FONT if serif else SANS_FONT
+		var axes := {TextServerManager.get_primary_interface().name_to_tag("wght"): 700}
+		if serif:
+			axes[TextServerManager.get_primary_interface().name_to_tag("wdth")] = 62.5
+		f.variation_opentype = axes
+		_fonts[style] = f
+	return _fonts[style]
 
 
 func _quad(parent: Node3D, size: Vector2, pos: Vector3, mat: Material) -> MeshInstance3D:
@@ -139,6 +175,7 @@ func _load_cover() -> void:
 	if c.texture != null:
 		_cover_mat.albedo_texture = c.texture
 		_cover_mat.albedo_color = Color.WHITE
+		_set_spine_texture(c.texture)
 	_apply_colors()
 	_load_volume_cover()
 
@@ -146,82 +183,96 @@ func _load_cover() -> void:
 ## Swap in the cover of the volume you're up to, from MangaDex (when the
 ## series is tracked in Suwayomi and MangaDex has it).
 func _load_volume_cover() -> void:
-	var url := await VolumeCovers.cover_url(manga)
+	var info := await VolumeCovers.cover_info(manga)
+	var url := str(info.get("url", ""))
 	if url.is_empty() or not is_inside_tree():
 		return
 	var c := await ImageCache.cover(url)
 	if c.texture == null or not is_inside_tree():
 		return
+	_volume = float(info.get("volume", 0.0))
 	show_cover(c.texture, c.colors)
 
 
-## Use this cover for the front, the spine's colours and its art strip.
+## Use this cover for the front and the spine.
 func show_cover(texture: Texture2D, colors: Dictionary) -> void:
 	_colors = colors
 	_cover_mat.albedo_texture = texture
 	_cover_mat.albedo_color = Color.WHITE
-	set_spine_art(texture)
+	_set_spine_texture(texture)
 	_apply_colors()
+	_update_volume_label()
 
 
-## A tall, narrow crop from the upper middle of the cover (usually where the
-## character is), like the little illustration on a real manga spine.
-func set_spine_art(texture: Texture2D) -> void:
-	var tw := float(texture.get_width())
-	var th := float(texture.get_height())
-	if tw < 2 or th < 2:
-		return
-	var band_aspect := (thickness - 0.002) / SPINE_ART_H
-	var crop_h := 0.3
-	var crop_w := minf(0.95, band_aspect * crop_h * th / tw)
-	crop_h = crop_w * tw / th / band_aspect
-	_spine_art_mat.albedo_texture = texture
-	_spine_art_mat.uv1_scale = Vector3(crop_w, crop_h, 1)
-	_spine_art_mat.uv1_offset = Vector3(0.5 - crop_w / 2.0, 0.52 - crop_h / 2.0, 0)
-	_spine_art.visible = true
-	_fit_spine_title()
+## The spine is drawn from the same texture as the front: no extra images.
+func _set_spine_texture(texture: Texture2D) -> void:
+	_spine_face_mat.set_shader_parameter("cover_tex", texture)
+	_spine_face_mat.set_shader_parameter("has_cover", texture != null)
 
 
 func _apply_colors() -> void:
 	_spine_mat.albedo_color = _colors.spine
 	_back_mat.albedo_color = _colors.back
-	_spine_label.modulate = _colors.text
-	# Second cover colour as the outline: a two-tone title that still reads.
-	var outline: Color = _colors.text2 if abs(_colors.text2.get_luminance() - _colors.text.get_luminance()) > 0.2 else _colors.spine.darkened(0.5)
-	outline.a = 0.9
-	_spine_label.outline_modulate = outline
+	_spine_face_mat.set_shader_parameter("base_color", _colors.spine)
 
 
-## Title along the spine. Letters are as tall as the spine allows (up to
-## 2.2 cm); a long title on a thick spine wraps onto two lines, and only what
-## still doesn't fit gets an ellipsis.
+## Switch this spine to the style in Settings (live, no reload).
+func _apply_spine_style() -> void:
+	_style = Settings.spine_style if TITLE_AREA.has(Settings.spine_style) else "edge_wrap"
+	var blurred := _style == "blurred_art"
+	_spine_face_mat.set_shader_parameter("style", 1 if blurred else 0)
+	_spine_label.font = spine_font(_style)
+	_spine_label.modulate = Color(1, 1, 1, 1.0 if blurred else 0.92)
+	_volume_label.font = spine_font("edge_wrap")
+	_fit_spine_title()
+	_update_volume_label()
+
+
+## Blurred Art shows the volume number under the lower rule.
+func _update_volume_label() -> void:
+	var show := _style == "blurred_art" and _volume >= 1.0
+	_volume_label.visible = show
+	if not show:
+		return
+	var text := str(int(_volume)) if is_equal_approx(_volume, roundf(_volume)) else str(_volume)
+	var fs := _volume_label.font_size
+	var size := _volume_label.font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, fs)
+	# Fits the space under the lower rule (84%-98%) and across the spine.
+	var px := minf(HEIGHT * 0.09 / size.y, thickness * 0.7 / maxf(1.0, size.x))
+	_volume_label.pixel_size = minf(px, 0.016 / fs * 1.4)
+	_volume_label.text = text
+
+
+## Title along the spine, uppercase, inside the style's title area. Letters
+## are as big as the spine allows; a long title on a thick spine wraps onto
+## two lines, and only what still doesn't fit gets an ellipsis.
 const SPINE_LETTER_MAX := 0.022
-const SPINE_LETTER_MIN := 0.011
+const SPINE_LETTER_MIN := 0.010
 
 
 func _fit_spine_title() -> void:
-	var full := str(manga.get("title", ""))
-	var font := ThemeDB.fallback_font
+	var full := str(manga.get("title", "")).to_upper()
+	var area: Array = TITLE_AREA[_style]
+	var font := _spine_label.font
 	var fs := _spine_label.font_size
-	var max_len := HEIGHT * 0.82
-	var shift := 0.004
-	if _spine_art != null and _spine_art.visible:
-		# Leave the foot of the spine to the art strip.
-		var reserved := SPINE_ART_H + 0.01
-		max_len -= reserved
-		shift += reserved / 2.0
-	_spine_label.position.y = shift
+	# Room along the spine, and across it, with a little padding.
+	var max_len := HEIGHT * (float(area[3]) - float(area[2])) - 0.006
+	var cross := thickness * (float(area[1]) - float(area[0]))
+	_spine_label.position.y = HEIGHT * (0.5 - (float(area[2]) + float(area[3])) / 2.0)
+	_spine_label.position.x = thickness * ((float(area[0]) + float(area[1])) / 2.0 - 0.5)
 	var width := func(t: String) -> float: return font.get_string_size(t, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x
+	# Capitals only, so the line can use the ascent alone (no descenders).
+	var line_h := font.get_ascent(fs) * 1.05
 
 	# One line: as big as the thickness allows, shrunk to fit the length.
-	var tall1 := minf(thickness * 0.72, SPINE_LETTER_MAX)
-	var px1 := minf(tall1 / fs, max_len / maxf(1.0, width.call(full)))
+	var tall1 := minf(cross / line_h, SPINE_LETTER_MAX / fs)
+	var px1 := minf(tall1, max_len / maxf(1.0, width.call(full)))
 	var best_text := full
 	var best_px := px1
 	var fits1 := px1 * fs >= SPINE_LETTER_MIN
 
 	# Two lines on thick spines, split at the space nearest the middle.
-	if thickness >= 0.034 and full.contains(" ") and (not fits1 or px1 < tall1 / fs * 0.8):
+	if thickness >= 0.034 and full.contains(" ") and (not fits1 or px1 < tall1 * 0.8):
 		var words := full.split(" ")
 		var best_split := ""
 		var best_w := INF
@@ -232,8 +283,8 @@ func _fit_spine_title() -> void:
 			if w < best_w:
 				best_w = w
 				best_split = l1 + "\n" + l2
-		var tall2 := minf(thickness * 0.38, SPINE_LETTER_MAX)
-		var px2 := minf(tall2 / fs, max_len / maxf(1.0, best_w))
+		var tall2 := minf(cross / (line_h * 2.0), SPINE_LETTER_MAX / fs)
+		var px2 := minf(tall2, max_len / maxf(1.0, best_w))
 		if px2 > best_px or (not fits1 and px2 * fs >= SPINE_LETTER_MIN):
 			best_text = best_split
 			best_px = px2
@@ -248,16 +299,19 @@ func _fit_spine_title() -> void:
 		lines[lines.size() - 1] = last.strip_edges() + "…"
 		best_text = "\n".join(lines)
 	_spine_label.pixel_size = best_px
-	_spine_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_spine_label.line_spacing = -fs * 0.15
+	# Pull two lines together: capitals don't need room for descenders.
+	_spine_label.line_spacing = line_h - font.get_height(fs)
 	_spine_label.text = best_text
 
 
-func _build_badge(spine: Node3D) -> void:
+## The unread count is a tab sticking up out of the top of the book, by the
+## spine, so it never covers the spine's title or rules.
+func _build_badge() -> void:
 	_badge = Node3D.new()
-	_badge.position = Vector3(0, HEIGHT / 2.0 - 0.016, 0.0006)
-	spine.add_child(_badge)
-	var tab := _quad(_badge, Vector2(thickness * 0.8, 0.018), Vector3.ZERO, Mats.glow(Color(1.0, 0.55, 0.15), 1.2))
+	_badge.position = Vector3(WIDTH / 2.0 - 0.0005, HEIGHT / 2.0 + 0.008, 0)
+	_badge.rotation.y = PI / 2.0
+	_closed.add_child(_badge)
+	var tab := _quad(_badge, Vector2(thickness * 0.8, 0.016), Vector3.ZERO, Mats.glow(Color(1.0, 0.55, 0.15), 1.2))
 	tab.name = "Tab"
 	_badge_label = Mats.label(_badge, "", 0.00018, Color(0.1, 0.05, 0.0), Vector3(0, 0, 0.0004), 48)
 	_ribbon = MeshInstance3D.new()
@@ -275,7 +329,7 @@ func _build_badge(spine: Node3D) -> void:
 	update_progress_marks()
 
 
-## Unread tab on the spine; ribbon when a series is partway read.
+## Unread tab above the spine; ribbon when a series is partway read.
 func update_progress_marks() -> void:
 	var unread := int(manga.get("unread", 0))
 	var total := int(manga.get("chapter_count", 0))

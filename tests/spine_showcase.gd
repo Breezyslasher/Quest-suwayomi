@@ -1,6 +1,7 @@
 extends Node3D
-## Renders real series as the app builds them: the volume cover, then the
-## spine made from it. Uses the live MangaDex API.
+## Renders real series as the app builds them: the volume cover, then its
+## spine in each style (A: Edge Wrap, D: Blurred Art). Uses the live
+## MangaDex API.
 ##   godot --path . res://tests/spine_showcase.tscn -- <out.png>
 
 # title, AniList ID (as if tracked in Suwayomi), chapter you're up to, chapters
@@ -9,7 +10,10 @@ const EXAMPLES := [
 	["One Piece", 30013, 1050.0, 1130],
 	["Chainsaw Man", 105778, 1.0, 190],
 	["SPY×FAMILY", 108556, 30.0, 110],
+	["Berserk", 30002, 200.0, 380],
+	["Kaguya-sama: Love is War", 87395, 120.0, 281],
 ]
+const PER_ROW := 3
 
 var out := "user://spines.png"
 
@@ -35,27 +39,33 @@ func _ready() -> void:
 	add_child(sun)
 	var cam := Camera3D.new()
 	cam.projection = Camera3D.PROJECTION_ORTHOGONAL
-	cam.size = 0.42
-	cam.position = Vector3(0, -0.012, 1)
+	get_window().size = Vector2i(1800, 1060)
+	cam.size = 0.56
+	cam.position = Vector3(0, -0.01, 1)
 	add_child(cam)
 
 	var books: Array = []
-	var pitch := 0.23
+	var pitch := 0.3
 	for i in EXAMPLES.size():
 		var e: Array = EXAMPLES[i]
 		var m := {
 			"id": i + 1, "title": e[0], "thumbnail": "", "trackers": {2: e[1]},
 			"progress_chapter": e[2], "chapter_count": e[3], "unread": 0,
 		}
-		var x := (i - (EXAMPLES.size() - 1) / 2.0) * pitch
+		var x := (i % PER_ROW - (PER_ROW - 1) / 2.0) * pitch
+		var y := 0.13 - (i / PER_ROW) * 0.265
 		var front := Book.new()
-		front.setup(m.duplicate(true), Transform3D(Basis.IDENTITY, Vector3(x - 0.04, 0, 0)))
+		front.setup(m.duplicate(true), Transform3D(Basis.IDENTITY, Vector3(x - 0.06, y, 0)))
 		add_child(front)
-		var spine := Book.new()
-		spine.setup(m.duplicate(true), Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(x + 0.065, 0, 0)))
-		add_child(spine)
-		books.append([front, spine])
-		var cap := Mats.label(self, "%s\nup to ch. %s" % [e[0], str(int(e[2]))], 0.00028, Color(0.92, 0.9, 0.85), Vector3(x, -Book.HEIGHT / 2.0 - 0.018, 0.1), 40)
+		var pair := [front]
+		for s in 2:
+			Settings.spine_style = Settings.SPINE_STYLES[s]
+			var spine := Book.new()
+			spine.setup(m.duplicate(true), Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(x + 0.042 + s * 0.075, y, 0)))
+			add_child(spine)
+			pair.append(spine)
+		books.append(pair)
+		var cap := Mats.label(self, "%s · up to ch. %s\ncover   ·   A   ·   D" % [e[0], str(int(e[2]))], 0.00026, Color(0.92, 0.9, 0.85), Vector3(x, y - Book.HEIGHT / 2.0 - 0.012, 0.1), 40)
 		cap.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		cap.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 

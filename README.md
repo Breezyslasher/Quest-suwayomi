@@ -33,7 +33,7 @@ from the latest run under **Actions → Build → Artifacts**, then sideload the
 | Resize the open book | Stick up/down on the book hand | Mouse wheel |
 | Leave an open book floating | Let go of grip | Release right mouse |
 | Put it back | Let go of a closed book | Release right mouse |
-| Wrist menu (server, reload, reading direction, spreads, lighting, comfort) | Left menu button | Tab |
+| Wrist menu (server, reload, reading direction, spreads, lighting, covers, spine style, comfort) | Left menu button | Tab |
 | Move / turn | Left stick / right stick, click left stick to teleport | WASD, middle-drag to look |
 
 Reading position is saved to Suwayomi as you go, and books open where you left off.
@@ -45,3 +45,12 @@ node tests/mock_suwayomi.mjs 4599 &                        # stand-in server
 godot --headless --path . res://tests/test_api.tscn       # data-layer tests
 godot --path . res://tests/screenshots.tscn -- /tmp/shots # renders the app
 ```
+
+## Spine styles
+
+Spines are drawn from each book's cover, with no extra images. Switch between the two styles on the wrist menu ("Spines: …"):
+
+- **Edge wrap**: the cover's edge strip carries round onto the spine, with a soft dark band behind an uppercase sans title.
+- **Blurred art**: a blurred, darkened slice of the cover, two thin white rules, a serif title and the volume number at the foot.
+
+Fonts: Oswald and Noto Serif Display, both under the SIL Open Font License (see `assets/fonts/`).

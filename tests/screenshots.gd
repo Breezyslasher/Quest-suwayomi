@@ -36,6 +36,15 @@ func _ready() -> void:
 	cam.global_position = Vector3(0, 1.45, -main.home.size / 2.0 + 1.6)
 	await _frames(20)
 	await _shot("2_shelf")
+	# Switch the spine style from the settings, as the wrist menu does: every
+	# book on the shelf changes in place.
+	var style_before := Settings.spine_style
+	Settings.spine_style = "blurred_art" if style_before == "edge_wrap" else "edge_wrap"
+	Settings.save_settings()
+	await _frames(10)
+	await _shot("2b_shelf_other_spines")
+	Settings.spine_style = style_before
+	Settings.save_settings()
 	var books: Array = main.home.books_root.get_children()
 	var book: Book = null
 	for b in books:

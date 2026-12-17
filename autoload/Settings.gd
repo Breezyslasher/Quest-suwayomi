@@ -5,6 +5,7 @@ extends Node
 signal changed
 
 const PATH := "user://settings.cfg"
+const SPINE_STYLES := ["edge_wrap", "blurred_art"]
 
 ## Server profiles: [{name, url, username, password}], one of them active.
 var profiles: Array = []
@@ -29,6 +30,9 @@ var lighting := "evening"
 # Covers
 ## Per-volume covers from MangaDex for series you track in Suwayomi.
 var volume_covers := true
+## How spines look: "edge_wrap" (the cover's edge wrapping round, style A) or
+## "blurred_art" (a blurred slice of the cover with rules, style D).
+var spine_style := "edge_wrap"
 
 
 func _ready() -> void:
@@ -85,6 +89,9 @@ func load_settings() -> void:
 	snap_turn = bool(cfg.get_value("comfort", "snap_turn", true))
 	lighting = str(cfg.get_value("comfort", "lighting", "evening"))
 	volume_covers = bool(cfg.get_value("covers", "volume_covers", true))
+	spine_style = str(cfg.get_value("covers", "spine_style", "edge_wrap"))
+	if spine_style not in SPINE_STYLES:
+		spine_style = "edge_wrap"
 
 
 func save_settings() -> void:
@@ -99,6 +106,7 @@ func save_settings() -> void:
 	cfg.set_value("comfort", "snap_turn", snap_turn)
 	cfg.set_value("comfort", "lighting", lighting)
 	cfg.set_value("covers", "volume_covers", volume_covers)
+	cfg.set_value("covers", "spine_style", spine_style)
 	cfg.save(PATH)
 	changed.emit()
 
