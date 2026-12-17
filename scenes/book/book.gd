@@ -93,7 +93,6 @@ func _ready() -> void:
 	_spine_label = Label3D.new()
 	_spine_label.shaded = false
 	_spine_label.double_sided = false
-	_spine_label.font = Mats.sharp_font()
 	_spine_label.font_size = 64
 	_spine_label.outline_size = 8
 	_spine_label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS

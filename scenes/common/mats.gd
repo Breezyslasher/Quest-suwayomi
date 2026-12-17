@@ -91,24 +91,6 @@ static func collider(parent: Node3D, size: Vector3, pos: Vector3, layer: int = 1
 	return body
 
 
-static var _sharp: Font
-
-
-## The default font rendered as a signed distance field: letter edges stay
-## crisp when small or far away instead of blurring into the background.
-static func sharp_font() -> Font:
-	if _sharp == null:
-		var f := ThemeDB.fallback_font.duplicate() as FontFile
-		if f != null:
-			f.multichannel_signed_distance_field = true
-			f.msdf_pixel_range = 14
-			f.msdf_size = 64
-			_sharp = f
-		else:
-			_sharp = ThemeDB.fallback_font
-	return _sharp
-
-
 static func label(parent: Node3D, text: String, pixel_size: float, color: Color, pos: Vector3 = Vector3.ZERO, font_size: int = 48) -> Label3D:
 	var l := Label3D.new()
 	l.text = text

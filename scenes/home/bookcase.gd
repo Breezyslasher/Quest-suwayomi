@@ -16,7 +16,6 @@ const ROW_ORDER := [1, 2, 0, 3, 4, 5]
 var title := ""
 var mangas: Array = []
 var columns := 1
-var books: Array = []
 
 
 static func capacity_columns(list: Array) -> int:
@@ -68,8 +67,10 @@ func _build_sign(w: float, height: float) -> void:
 	count.name = "Count"
 
 
-## Put this category's books on the shelves (call once the case is placed).
-func populate(books_parent: Node3D) -> void:
+## Where each of this category's books goes: [[manga, global Transform3D]].
+## Call once the case is placed.
+func slots() -> Array:
+	var out: Array = []
 	var w := width()
 	var col := 0
 	var row := 0
@@ -88,8 +89,6 @@ func populate(books_parent: Node3D) -> void:
 		var column_left := -w / 2.0 + PANEL + col * (COLUMN_W + PANEL) + 0.01
 		var y := FIRST_BOARD + (ROWS - 1 - int(ROW_ORDER[row])) * ROW_H + Book.HEIGHT / 2.0 + 0.001
 		var local := Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(column_left + x + t / 2.0, y, DEPTH / 2.0 - Book.WIDTH / 2.0 - 0.012))
-		var book := Book.new()
-		book.setup(m, global_transform * local)
-		books.append(book)
-		books_parent.add_child(book)
+		out.append([m, global_transform * local])
 		x += t + BOOK_GAP
+	return out

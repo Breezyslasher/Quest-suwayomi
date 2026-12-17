@@ -18,6 +18,11 @@ var _lamp: OmniLight3D
 var _lamp_shade_mat: StandardMaterial3D
 var _window_mat: StandardMaterial3D
 var _static: Node3D
+## Bumped on every build, so a slower earlier build stops adding books.
+var _generation := 0
+## Books added per frame: enough to fill shelves quickly, few enough that
+## the headset never stalls.
+const BOOKS_PER_FRAME := 12
 
 
 func _ready() -> void:
@@ -70,6 +75,7 @@ func build(shelves: Array) -> void:
 	_build_shell()
 	_build_furniture()
 	_place_cases(pieces)
+	_fill_shelves()
 	apply_lighting(Settings.lighting)
 
 
@@ -224,8 +230,27 @@ func _add_case(p: Dictionary, pos: Vector3, face: float) -> void:
 	bc.position = pos
 	bc.rotation.y = face
 	_static.add_child(bc)
-	bc.populate(books_root)
 	cases.append(bc)
+
+
+## Put the books on the shelves a few per frame, starting with the case you
+## face, so the room shows up at once and the headset keeps drawing.
+func _fill_shelves() -> void:
+	_generation += 1
+	var gen := _generation
+	var queue: Array = []
+	for bc in cases:
+		queue.append_array(bc.slots())
+	var made := 0
+	for slot in queue:
+		if gen != _generation:
+			return  # the room was rebuilt meanwhile
+		var book := Book.new()
+		book.setup(slot[0], slot[1])
+		books_root.add_child(book)
+		made += 1
+		if made % BOOKS_PER_FRAME == 0:
+			await get_tree().process_frame
 
 
 ## Where the player starts: front of the room, facing the back wall.

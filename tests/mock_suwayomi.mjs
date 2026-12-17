@@ -16,7 +16,11 @@ function png(w, h, draw) {
 }
 const palette = [[180, 40, 60], [40, 90, 200], [230, 200, 60], [30, 140, 90], [120, 60, 160], [220, 120, 40], [20, 20, 30], [240, 235, 225]];
 const titles = ['Moonlit Harbor', 'Paper Lanterns', 'Iron Orchard', 'The Quiet Summit', 'Starfall Academy', 'Kitsune Delivery Service', 'Midnight Bakery', 'Salt and Thunder', 'A Very Long Title That Will Not Fit On The Spine Of Any Reasonable Book', 'Echo', 'Northern Lights Detective Agency', 'Garden of Gears'];
-const mangas = titles.map((title, i) => ({
+// MOCK_COUNT=400 makes a big library, a third with Japanese titles.
+const count = Number(process.env.MOCK_COUNT || titles.length);
+const jp = ['葬送のフリーレン', 'チェンソーマン', '呪術廻戦', '進撃の巨人', 'ワンピース', '鬼滅の刃', '僕のヒーローアカデミア', '薬屋のひとりごと', 'ダンジョン飯', '推しの子'];
+const allTitles = Array.from({ length: count }, (_, i) => i < titles.length ? titles[i] : (i % 3 === 0 ? `${jp[i % jp.length]} ${i}` : `${titles[i % titles.length]} ${i}`));
+const mangas = allTitles.map((title, i) => ({
   id: i + 1, title, thumbnailUrl: `/api/v1/manga/${i + 1}/thumbnail`,
   description: `${title} is a test series number ${i + 1}. A wandering hero, an unlikely friend, and a town with a secret.`,
   author: `Author ${i + 1}`, artist: null, genre: ['Action', 'Drama', 'Fantasy'].slice(0, (i % 3) + 1), status: 'ONGOING',
