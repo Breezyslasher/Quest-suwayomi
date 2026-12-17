@@ -17,6 +17,13 @@ const POINT_MASK := 2 | 4  # books + UI
 const RAY_LENGTH := 6.0
 ## How close a book must be to the palm for the hand itself to grab it.
 const REACH := 0.08
+## Glove poses for holding a closed book by its spine: fingers over one
+## cover, thumb under the other. Thick books get a wider hand.
+const HOLD_POSE := "Grip"
+const HOLD_POSE_THICK := "Grip Shaft"
+const THICK_BOOK := 0.035
+
+var _poses := {}
 
 var player: Player
 ## The one open book, held or floating.
@@ -86,6 +93,8 @@ func _update_hand(h: HandInput, delta: float) -> void:
 		h.pulse(0.12, 0.015)  # a light tap as the hand touches a book
 	_set_hover(st, near if near != null else target)
 	_draw_ray(h, st, hit)
+
+	_update_hand_pose(h, st, held)
 
 	if held == null:
 		if h.pressed("grip") and near != null:
@@ -181,6 +190,37 @@ func _let_go(h: HandInput, book: Book) -> void:
 	else:
 		book.drop()  # a closed one falls, and stays where it lands
 	h.pulse(0.15, 0.03)
+
+
+## While a hand holds a closed book its glove wraps round the spine;
+## otherwise it opens and closes with the grip button as usual.
+func _update_hand_pose(h: HandInput, st: Dictionary, held: Book) -> void:
+	if h.desktop or h.controller == null:
+		return
+	var want := ""
+	if held != null and not held.is_open:
+		want = HOLD_POSE_THICK if held.thickness >= THICK_BOOK else HOLD_POSE
+	if st.get("pose", "") == want:
+		return
+	st.pose = want
+	var hand := XRToolsHand.find_instance(h.controller)
+	if hand == null:
+		return
+	if want.is_empty():
+		hand.remove_pose_override(self)
+	else:
+		hand.add_pose_override(self, 20, _pose(h.side, want))
+
+
+func _pose(side: String, pose: String) -> XRToolsHandPoseSettings:
+	var key := side + ":" + pose
+	if not _poses.has(key):
+		var anim: Animation = load("res://addons/godot-xr-tools/hands/animations/%s/%s.res" % [side, pose])
+		var ps := XRToolsHandPoseSettings.new()
+		ps.open_pose = anim
+		ps.closed_pose = anim
+		_poses[key] = ps
+	return _poses[key]
 
 
 ## The book touching this hand's palm, if any (headset only).

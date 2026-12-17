@@ -17,6 +17,7 @@ const SHELVE_DISTANCE := 0.22
 const WIDTH := 0.128
 const HEIGHT := 0.182
 const SPINE_SHADER := preload("res://shaders/spine.gdshader")
+const PAGE_EDGE_SHADER := preload("res://shaders/page_edge.gdshader")
 const SANS_FONT := preload("res://assets/fonts/Oswald.ttf")
 const SERIF_FONT := preload("res://assets/fonts/NotoSerifDisplay.ttf")
 
@@ -28,6 +29,7 @@ const TITLE_AREA := {
 }
 
 static var _fonts := {}
+static var _page_edge: ShaderMaterial
 
 var manga: Dictionary = {}
 var thickness := 0.025
@@ -99,7 +101,7 @@ func _ready() -> void:
 	add_child(_closed)
 	var t := thickness
 	# Page block, cream, slightly inset from the covers.
-	Mats.box(_closed, Vector3(WIDTH - 0.006, HEIGHT - 0.008, t - 0.003), Vector3(-0.003, 0, 0), Mats.lit(Color(0.92, 0.89, 0.82), 0.95))
+	Mats.box(_closed, Vector3(WIDTH - 0.006, HEIGHT - 0.008, t - 0.003), Vector3(-0.003, 0, 0), _page_edge_material())
 	_cover_mat = StandardMaterial3D.new()
 	_cover_mat.albedo_color = Color(0.55, 0.55, 0.6)
 	_cover_mat.roughness = 0.45
@@ -157,6 +159,17 @@ func _set_full_detail(on: bool) -> void:
 		n.visible = on or bool(_ends.get("front", true))
 	for n in _back_parts:
 		n.visible = on or bool(_ends.get("back", true))
+
+
+## Shared by every book: the page lines are drawn in the block's own
+## coordinates, so the same material shows each book's own page count.
+static func _page_edge_material() -> ShaderMaterial:
+	if _page_edge == null:
+		_page_edge = ShaderMaterial.new()
+		_page_edge.shader = PAGE_EDGE_SHADER
+		# The block is offset 3 mm from the book's centre; its spine side is here.
+		_page_edge.set_shader_parameter("spine_x", (WIDTH - 0.006) / 2.0)
+	return _page_edge
 
 
 ## Weight in kg, from the book's size.
