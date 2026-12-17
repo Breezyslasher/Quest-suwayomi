@@ -142,7 +142,7 @@ func _test_physics() -> void:
 	check(right_hold.origin.dot(right_hold.basis.x) > 0.0, "the spine faces out of the hand, not into the palm")
 	var left := Book.palm_hold(true)
 	var right := Book.palm_hold(false)
-	check(left.basis.z.is_equal_approx(Vector3.UP) and right.basis.z.is_equal_approx(Vector3.UP), "held in the palm, cover up")
+	check(left.basis.y.is_equal_approx(Vector3.FORWARD) and right.basis.y.is_equal_approx(Vector3.FORWARD), "the book's top points forward in both hands (right way up)")
 	check(absf(right.basis.determinant() - 1.0) < 0.001 and absf(left.basis.determinant() - 1.0) < 0.001, "palm hold is a proper rotation")
 	thin.queue_free()
 	fat.queue_free()

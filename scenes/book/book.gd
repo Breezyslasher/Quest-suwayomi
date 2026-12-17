@@ -666,12 +666,14 @@ func _process(delta: float) -> void:
 
 ## How a closed book sits in a hand (OpenXR grip pose): fingers round the
 ## open edge (the page side), so the spine and its title face out where you
-## can read them; cover up. The grip's +X points out of the left palm and
-## into the right.
+## can read them. The top of the book points forward in both hands (so the
+## title reads the right way up); hands are mirror images and a book isn't,
+## so the left hand shows the front cover on top and the right hand the
+## back. The grip's +X points out of the left palm and into the right.
 static func palm_hold(left: bool) -> Transform3D:
 	var bx := Vector3(1, 0, 0) if left else Vector3(-1, 0, 0)  # spine side, away from the palm
-	var bz := Vector3(0, 1, 0)  # cover faces the back of the hand
-	var by := bz.cross(bx)
+	var by := Vector3(0, 0, -1)  # top of the book: forward, out of the fist
+	var bz := bx.cross(by)
 	# Page edge 1.2 cm inside the fist; the rest of the book out of the palm.
 	return Transform3D(Basis(bx, by, bz), bx * (WIDTH / 2.0 - 0.012))
 
