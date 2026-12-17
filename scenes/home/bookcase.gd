@@ -86,7 +86,7 @@ func _ready() -> void:
 	var height := height()
 	var s := Slabs.new()
 	var wood := wood_material()
-	var dark := Mats.pbr("dark_wood", 1.2, Color(0.55, 0.5, 0.48))
+	var dark := dark_material()
 	var front := DEPTH / 2.0
 	# Carcass: back, sides and dividers.
 	s.add(dark, Vector3(w, height, 0.02), Vector3(0, height / 2.0, -front + 0.01))
@@ -125,7 +125,17 @@ func _ready() -> void:
 
 ## Rich mahogany, shared with the panelling round the room.
 static func wood_material() -> StandardMaterial3D:
-	return Mats.pbr("dark_wood", 1.2, Color(0.95, 0.85, 0.8))
+	return Mats.pbr(str(finish[0]), float(finish[1]), finish[2])
+
+
+## The darker wood of the back and plinth.
+static func dark_material() -> StandardMaterial3D:
+	return Mats.pbr(str(finish[0]), float(finish[1]), dark_tint)
+
+
+## The room's wood: [texture, metres per tile, tint] (set by the room theme).
+static var finish: Array = ["dark_wood", 1.2, Color(0.95, 0.85, 0.8)]
+static var dark_tint := Color(0.55, 0.5, 0.48)
 
 
 ## The category's name on a board above the case: big, bold letters (the

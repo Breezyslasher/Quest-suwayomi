@@ -42,6 +42,7 @@ func _ready() -> void:
 	await _test_directory()
 	await _test_corners()
 	await _test_store_looks()
+	await _test_rooms()
 	print("%d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
 
@@ -552,3 +553,75 @@ func _test_store_looks() -> void:
 	store.clear()
 	store.queue_free()
 	Settings.store_look = saved
+
+
+## Every library room builds, with its windows clear of the bookcases at any
+## library size; windows and doors open; the season follows the calendar or
+## the setting.
+func _test_rooms() -> void:
+	var saved := [Settings.room_theme, Settings.season]
+	var want := {"study": 2, "penthouse": 1, "treehouse": 4, "suburban": 3}
+	for theme: String in RoomTheme.THEMES:
+		for n in [10, 400]:
+			Settings.room_theme = theme
+			Settings.season = "summer"
+			var home := HomeRoom.new()
+			add_child(home)
+			var shelves := []
+			var id := 0
+			for c in 8:
+				var ms := []
+				for i in n / 8:
+					id += 1
+					ms.append({"id": id, "title": "x", "thumbnail": "", "chapter_count": 40, "categories": []})
+				shelves.append({"id": c + 1, "name": "C%d" % c, "mangas": ms})
+			home.build(shelves)
+			check(home.theme_name == theme and home.windows.size() == want[theme], "%s (%d series): built with %d windows" % [theme, n, want[theme]])
+			var clash := 0
+			for w: RoomWindow in home.windows:
+				var span := w.global_basis * Vector3(w.opening.x / 2.0 + 0.1, 0, 0.6)
+				var wr := Rect2(Vector2(w.global_position.x - absf(span.x), w.global_position.z - absf(span.z)), Vector2(absf(span.x), absf(span.z)) * 2.0)
+				for bc: Bookcase in home.cases:
+					var bw := bc.width()
+					var a: Vector3 = bc.global_transform * Vector3(-bw / 2.0, 0, -Bookcase.DEPTH / 2.0)
+					var b: Vector3 = bc.global_transform * Vector3(bw / 2.0, 0, Bookcase.DEPTH / 2.0)
+					if wr.intersects(Rect2(Vector2(minf(a.x, b.x), minf(a.z, b.z)), Vector2(absf(a.x - b.x), absf(a.z - b.z)))):
+						clash += 1
+			check(clash == 0, "%s (%d series): no window behind a bookcase" % [theme, n])
+			check(home._outdoors != null and home._outdoors.kind == str(RoomTheme.data(theme).outside), "%s: its view outside" % theme)
+			if n == 10:
+				# Open everything; doors stop blocking the way out.
+				for w: RoomWindow in home.windows:
+					w.press()
+				await get_tree().create_timer(1.0).timeout
+				for w: RoomWindow in home.windows:
+					var moved := false
+					for m in w._moving:
+						if absf(m.rotation.y) > 0.5 or m.position.distance_to(Vector3.ZERO) > 0.0 and (m.position.y > RoomWindow.FRAME + 0.3 or m.position.x < 0.0):
+							moved = true
+					check(w.is_open and moved, "%s: the %s opens" % [theme, w.style])
+					check(w._block.disabled == w.walkable(), "%s: the %s %s" % [theme, w.style, "lets you through" if w.walkable() else "keeps you in"])
+				# Seasons: the setting, rebuilt in place.
+				Settings.season = "winter"
+				home.apply_settings()
+				check(home.season_name == "winter" and home._outdoors.season == "winter", "%s: the season changes outside" % theme)
+				await get_tree().process_frame
+				var ground: MeshInstance3D = home._outdoors.get_node("Ground")
+				var tex: Texture2D = (ground.material_override as StandardMaterial3D).albedo_texture
+				check(theme == "penthouse" or tex.resource_path.contains("snow"), "%s: snow on the ground in winter" % theme)
+			home.queue_free()
+			await get_tree().process_frame
+	check(Outdoors.season_for_month(1) == "winter" and Outdoors.season_for_month(4) == "spring" and Outdoors.season_for_month(7) == "summer" and Outdoors.season_for_month(10) == "autumn" and Outdoors.season_for_month(12) == "winter", "seasons by month")
+	Settings.season = "auto"
+	check(Settings.season_now() == Outdoors.season_for_month(int(Time.get_date_dict_from_system().month)), "auto follows today's date")
+	# Changing the room in the settings builds the new one with the same books.
+	Settings.room_theme = "study"
+	var home2 := HomeRoom.new()
+	add_child(home2)
+	home2.build([{"id": 1, "name": "A", "mangas": [{"id": 1, "title": "x", "thumbnail": "", "chapter_count": 10, "categories": []}]}])
+	Settings.room_theme = "treehouse"
+	home2.apply_settings()
+	check(home2.theme_name == "treehouse" and home2.cases.size() == 1 and home2.cases[0].mangas.size() == 1, "switching rooms keeps the books")
+	home2.queue_free()
+	Settings.room_theme = saved[0]
+	Settings.season = saved[1]

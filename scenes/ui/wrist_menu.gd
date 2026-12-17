@@ -10,7 +10,7 @@ signal stores_pressed
 signal home_pressed
 
 const W := 0.26
-const H := 0.357
+const H := 0.399
 
 var _rtl: UIButton
 var _spread: UIButton
@@ -19,6 +19,8 @@ var _covers: UIButton
 var _move: UIButton
 var _turn: UIButton
 var _spine: UIButton
+var _room: UIButton
+var _season: UIButton
 var _status: Label3D
 
 
@@ -77,7 +79,18 @@ func _ready() -> void:
 	stores.pressed.connect(func() -> void: stores_pressed.emit())
 	var home := UIButton.make(self, "My library", bw, Vector3(x, y - step * 5, 0), Color(0.42, 0.3, 0.22))
 	home.pressed.connect(func() -> void: home_pressed.emit())
-	var hint := Mats.label(self, "Stick on the book hand: left/right turns pages, up/down resizes.", 0.00026, Color(0.6, 0.62, 0.7), Vector3(0, y - step * 6 + 0.004, 0), 34)
+	# Which library room you live in, and the season outside its windows.
+	_room = UIButton.make(self, "", bw, Vector3(-x, y - step * 6, 0), Color(0.3, 0.34, 0.22))
+	_room.pressed.connect(func() -> void:
+		var themes: Array = RoomTheme.THEMES
+		Settings.room_theme = themes[(themes.find(Settings.room_theme) + 1) % themes.size()]
+		_save())
+	_season = UIButton.make(self, "", bw, Vector3(x, y - step * 6, 0), Color(0.22, 0.32, 0.36))
+	_season.pressed.connect(func() -> void:
+		var seasons: Array = ["auto"] + Outdoors.SEASONS
+		Settings.season = seasons[(seasons.find(Settings.season) + 1) % seasons.size()]
+		_save())
+	var hint := Mats.label(self, "Stick on the book hand: left/right turns pages, up/down resizes.", 0.00026, Color(0.6, 0.62, 0.7), Vector3(0, y - step * 7 + 0.004, 0), 34)
 	hint.width = W / 0.00026 * 0.9
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -100,4 +113,7 @@ func _refresh() -> void:
 	_covers.text = "Volume covers" if Settings.volume_covers else "Plain covers"
 	_move.text = "Smooth move" if Settings.smooth_movement else "Teleport only"
 	_turn.text = "Snap turn" if Settings.snap_turn else "Smooth turn"
+	_room.text = "Room: %s" % RoomTheme.NAMES.get(RoomTheme.valid(Settings.room_theme), "Study")
+	var season_text: String = Settings.season_now().capitalize()
+	_season.text = ("Season: Auto (%s)" % season_text) if Settings.season == "auto" else ("Season: %s" % season_text)
 	_spine.text = "Spines: Edge" if Settings.spine_style == "edge_wrap" else "Spines: Blurred"

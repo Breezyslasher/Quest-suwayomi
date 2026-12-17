@@ -100,7 +100,7 @@ static func get_look(name: String) -> Dictionary:
 				"rug": [],
 			}
 		"antique":
-			var dark := Bookcase.wood_material()
+			var dark := Mats.pbr("dark_wood", 1.2, Color(0.95, 0.85, 0.8))
 			l = {
 				"floor": Mats.pbr("wood_floor", 1.5, Color(0.8, 0.7, 0.62)),
 				"wall": Mats.pbr("red_brick_03", 1.5, Color(0.95, 0.88, 0.85)),

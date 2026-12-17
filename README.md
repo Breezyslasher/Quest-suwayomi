@@ -84,6 +84,17 @@ Opening a series whose chapters the server hasn't fetched yet (one you just boug
 
 ## The room
 
+There are four library rooms. Press "Room" on the wrist menu to move between them; your bookcases come with you.
+
+- **Study:** the original: parquet, panelled walls, beams and a chandelier, with casement windows onto a walled garden.
+- **Penthouse:** marble and white walls, a sofa facing a wall of glass with a city far below. The glass door slides open onto a terrace with a glass balustrade, and you can walk out.
+- **Treehouse:** plank walls built round a living trunk, a barrel stove, floor cushions and hanging lanterns. The door opens onto a deck high in a forest, with a rope ladder down.
+- **Suburban house:** sash windows over a front lawn, a picket fence and a street of houses, with a tiled stove in the corner.
+
+Point at a window and pull the trigger (click on desktop) to open it, and again to close it. Casements swing out, sashes slide up, and doors open.
+
+The view outside changes with the light ("Light" on the wrist menu): day, evening, or night with lit windows and street lamps. It also changes with the season. "Season: Auto" follows today's date (northern hemisphere); press it to pick spring (blossom and drifting petals), summer (deep green, fireflies on summer nights), autumn (orange leaves falling) or winter (bare trees, snow on the ground and roofs, and snow falling). The skies are Poly Haven panoramas. The trees, houses and towers are low-poly, with their light baked in, and each view is merged into a few meshes so it costs the Quest little.
+
 The furniture (reading chair, footstool, side table, oil lamp, chandelier, painting, plants) uses CC0 models from Poly Haven. The floor, walls, ceiling, panelling and bookcases use Poly Haven PBR textures (colour, normal and roughness maps at 1k), compressed for the headset. The bookcases are built in code so they can fit any number of books. They have a plinth, a stepped cornice, a face frame and shelf aprons, and each bookcase is merged into a couple of meshes to keep draw calls low on the Quest. See `assets/CREDITS.md`; `tools/fetch_assets.py` downloads the files again.
 
 The bookstores get the same treatment: a bestsellers wall, table and counter built in code, a cash register, pendant lamps, a sofa and table in the reading nook, a grandfather clock and plants. The Quest renders without real-time shadows, so soft contact shadows under furniture and bookcases keep them sitting on the floor. The woven medallion rugs are drawn by `tools/make_rugs.py`, with the Poly Haven fabric's weave baked in. Bookcases leave room in the corners so their cornices never meet.

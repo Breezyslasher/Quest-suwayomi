@@ -19,7 +19,14 @@ var _env: WorldEnvironment
 var _home_env: Environment
 var _ceiling_lights: Array = []
 var _lamp: OmniLight3D
-var _window_mat: StandardMaterial3D
+## The room you live in (RoomTheme) and the season outside its windows.
+var theme_name := ""
+var season_name := ""
+var windows: Array[RoomWindow] = []
+var _theme: Dictionary
+var _outdoors: Outdoors
+var _shelves: Array = []
+var _skies := {}
 var _static: Node3D
 ## Bumped on every build, so a slower earlier build stops adding books.
 var _generation := 0
@@ -79,7 +86,16 @@ func build(shelves: Array) -> void:
 	if _static != null:
 		_static.queue_free()
 	cases.clear()
+	windows.clear()
 	_ceiling_lights.clear()
+	_lamp = null
+	_shelves = shelves
+	theme_name = RoomTheme.valid(Settings.room_theme)
+	season_name = Settings.season_now()
+	_theme = RoomTheme.data(theme_name)
+	var case_wood: Array = _theme.case
+	Bookcase.finish = case_wood
+	Bookcase.dark_tint = _theme.case_dark
 	_static = Node3D.new()
 	_static.name = "Room"
 	add_child(_static)
@@ -107,82 +123,224 @@ func build(shelves: Array) -> void:
 	_build_shell()
 	_build_furniture()
 	_place_cases(pieces)
+	_build_outdoors()
 	_fill_shelves()
+	apply_lighting(Settings.lighting)
+
+
+## Settings changed: a new room is built, a new season dressed outside, and
+## the light set.
+func apply_settings() -> void:
+	if RoomTheme.valid(Settings.room_theme) != theme_name:
+		build(_shelves)
+		return
+	if Settings.season_now() != season_name:
+		season_name = Settings.season_now()
+		_build_outdoors()
 	apply_lighting(Settings.lighting)
 
 
 func _build_shell() -> void:
 	var s := size
 	var h := s / 2.0
+	var t := _theme
 	var slabs := Slabs.new()
-	var wood := Bookcase.wood_material()
-	var floor_mat := Mats.pbr("herringbone_parquet", 1.6, Color(1.0, 0.9, 0.8))
-	var wall := Mats.pbr("beige_wall_001", 2.0, Color(1.08, 0.97, 0.84), 0.6)
-	var ceiling := Mats.pbr("painted_plaster_wall", 2.5, Color(0.95, 0.88, 0.8), 0.5)
+	var trim := RoomTheme.material(t.trim)
+	var floor_mat := RoomTheme.material(t.floor)
+	var wall := RoomTheme.material(t.wall)
+	var ceiling := RoomTheme.material(t.ceiling)
 	slabs.add(floor_mat, Vector3(s, 0.1, s), Vector3(0, -0.05, 0))
 	Mats.collider(_static, Vector3(s, 0.1, s), Vector3(0, -0.05, 0), 1)
-	# Each wall: [length, centre, which way into the room, turned].
+	var openings := RoomTheme.openings(theme_name, s)
+	# Each wall: [length, inner face centre, which way into the room, turned].
 	var walls := [
 		[s, Vector3(0, 0, -h), Vector3(0, 0, 1), Basis.IDENTITY],
 		[s, Vector3(0, 0, h), Vector3(0, 0, -1), Basis.IDENTITY],
 		[s, Vector3(-h, 0, 0), Vector3(1, 0, 0), Basis(Vector3.UP, PI / 2.0)],
 		[s, Vector3(h, 0, 0), Vector3(-1, 0, 0), Basis(Vector3.UP, PI / 2.0)],
 	]
-	for w in walls:
+	for wi in walls.size():
+		var w: Array = walls[wi]
 		var length: float = w[0]
 		var at: Vector3 = w[1]
 		var into: Vector3 = w[2]
 		var turn: Basis = w[3]
-		slabs.add(wall, Vector3(length, WALL_H, 0.1), at - into * 0.05 + Vector3(0, WALL_H / 2.0, 0), turn)
-		var size3 := turn * Vector3(length, WALL_H, 0.1)
-		Mats.collider(_static, size3.abs(), at - into * 0.05 + Vector3(0, WALL_H / 2.0, 0), 1)
-		# Panelling along the lower wall: skirting, panels between stiles,
-		# and a rail on top.
-		slabs.add(wood, Vector3(length, 0.9, 0.02), at + into * 0.01 + Vector3(0, 0.45, 0), turn)
-		slabs.add(wood, Vector3(length, 0.14, 0.035), at + into * 0.0175 + Vector3(0, 0.07, 0), turn)
-		slabs.add(wood, Vector3(length, 0.05, 0.05), at + into * 0.025 + Vector3(0, 0.925, 0), turn)
-		slabs.add(wood, Vector3(length, 0.025, 0.03), at + into * 0.015 + Vector3(0, 0.885, 0), turn)
 		var along := turn * Vector3(1, 0, 0)
-		var n := int(floor(length / 0.9))
-		for i in n + 1:
-			var off := -length / 2.0 + 0.04 + i * (length - 0.08) / n
-			slabs.add(wood, Vector3(0.07, 0.72, 0.03), at + into * 0.015 + along * off + Vector3(0, 0.5, 0), turn)
-		# Crown moulding where the wall meets the ceiling.
-		slabs.add(wood, Vector3(length, 0.09, 0.03), at + into * 0.015 + Vector3(0, WALL_H - 0.045, 0), turn)
-		slabs.add(wood, Vector3(length, 0.04, 0.06), at + into * 0.03 + Vector3(0, WALL_H - 0.02, 0), turn)
-	# Ceiling with dark beams.
+		var holes: Array = []
+		for o: Array in openings:
+			if int(o[0]) == wi:
+				holes.append(o)
+		_wall(slabs, wall, length, at, into, turn, holes)
+		var low := _spans(length, holes, 0.5)  # windows sit on the panelling
+		match str(t.panelling):
+			"panels":
+				# Skirting, panels between stiles, and a rail on top.
+				for sp: Vector2 in low:
+					var l := sp.y - sp.x
+					var mid := at + along * (sp.x + sp.y) / 2.0
+					slabs.add(trim, Vector3(l, 0.9, 0.02), mid + into * 0.01 + Vector3(0, 0.45, 0), turn)
+					slabs.add(trim, Vector3(l, 0.14, 0.035), mid + into * 0.0175 + Vector3(0, 0.07, 0), turn)
+					slabs.add(trim, Vector3(l, 0.05, 0.05), mid + into * 0.025 + Vector3(0, 0.925, 0), turn)
+					slabs.add(trim, Vector3(l, 0.025, 0.03), mid + into * 0.015 + Vector3(0, 0.885, 0), turn)
+					var n := maxi(1, int(floor(l / 0.9)))
+					for i in n + 1:
+						var off := sp.x + 0.04 + i * (l - 0.08) / n
+						slabs.add(trim, Vector3(0.07, 0.72, 0.03), at + into * 0.015 + along * off + Vector3(0, 0.5, 0), turn)
+			"skirting":
+				for sp: Vector2 in _spans(length, holes, 0.2):
+					var mid := at + along * (sp.x + sp.y) / 2.0
+					slabs.add(trim, Vector3(sp.y - sp.x, 0.08, 0.015), mid + into * 0.0075 + Vector3(0, 0.04, 0), turn)
+		if bool(t.crown):
+			for sp: Vector2 in _spans(length, holes, WALL_H, WALL_H - 0.12):
+				var mid := at + along * (sp.x + sp.y) / 2.0
+				slabs.add(trim, Vector3(sp.y - sp.x, 0.09, 0.03), mid + into * 0.015 + Vector3(0, WALL_H - 0.045, 0), turn)
+				slabs.add(trim, Vector3(sp.y - sp.x, 0.04, 0.06), mid + into * 0.03 + Vector3(0, WALL_H - 0.02, 0), turn)
+		# The windows and doors themselves.
+		var yaw := atan2(into.x, into.z)
+		for o: Array in holes:
+			var a: float = o[1]
+			var ow: float = o[2]
+			var sill: float = o[3]
+			var oh: float = o[4]
+			var kind: String = o[5]
+			var pos := at + along * a + Vector3(0, sill, 0)
+			if kind == "glasswall":
+				_glass_wall(pos, ow, oh, yaw, along)
+			else:
+				windows.append(RoomWindow.make_window(_static, kind, Vector2(ow, oh), pos, yaw, trim))
+	# Ceiling, with beams in the older rooms.
 	slabs.add(ceiling, Vector3(s, 0.1, s), Vector3(0, WALL_H + 0.05, 0))
-	var x := -h + 1.2
-	while x < h - 0.5:
-		slabs.add(wood, Vector3(0.16, 0.18, s), Vector3(x, WALL_H - 0.09, 0))
-		x += 1.6
-	# Windows on the front wall (behind you as you start): night or day outside.
-	_window_mat = StandardMaterial3D.new()
-	_window_mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	for wx in [-s / 4.0, s / 4.0]:
-		var z := h
-		slabs.add(wood, Vector3(1.2, 0.08, 0.06), Vector3(wx, 2.52, z - 0.03))
-		slabs.add(wood, Vector3(1.2, 0.06, 0.12), Vector3(wx, 0.98, z - 0.06))
-		for side in [-1.0, 1.0]:
-			slabs.add(wood, Vector3(0.08, 1.6, 0.06), Vector3(wx + side * 0.56, 1.75, z - 0.03))
-		slabs.add(wood, Vector3(0.04, 1.46, 0.04), Vector3(wx, 1.75, z - 0.06))
-		slabs.add(wood, Vector3(1.04, 0.04, 0.04), Vector3(wx, 1.75, z - 0.06))
-		var pane := Mats.box(_static, Vector3(1.04, 1.46, 0.02), Vector3(wx, 1.75, z - 0.035), _window_mat)
-		pane.name = "Window"
+	if bool(t.beams):
+		var x := -h + 1.2
+		while x < h - 0.5:
+			slabs.add(trim, Vector3(0.16, 0.18, s), Vector3(x, WALL_H - 0.09, 0))
+			x += 1.6
 	slabs.build(_static, "Shell")
-	# Ceiling lights: brass fittings with glowing bulbs.
-	var brass := Mats.lit(Color(0.75, 0.55, 0.3), 0.35, 0.8)
-	var bulb := Mats.glow(Color(1.0, 0.82, 0.6), 2.5)
-	for lx in [-s / 4.0, s / 4.0]:
-		for lz in [-s / 4.0, s / 4.0]:
+	for lx: float in [-s / 4.0, s / 4.0]:
+		for lz: float in [-s / 4.0, s / 4.0]:
+			_ceiling_light(Vector3(lx, WALL_H, lz))
+	if theme_name == "study":
+		# A chandelier over the middle of the room, and a painting between the windows.
+		var chandelier := Mats.model(_static, "Chandelier_02", Vector3(0, WALL_H - 0.92, 0.1), 0.0, 1.0, false)
+		chandelier.name = "Chandelier"
+		_add_light(Vector3(0, WALL_H - 0.7, 0.1), s * 0.6, 1.4)
+	if theme_name == "study":
+		var painting := Mats.model(_static, "fancy_picture_frame_01", Vector3(0, 1.75, h - 0.025), PI, 1.5, false)
+		painting.name = "Painting"
+
+
+## A wall with rectangular openings cut out of it: whole-height pieces between
+## the openings, and pieces above and below each one. Solid to the player.
+func _wall(slabs: Slabs, mat: Material, length: float, at: Vector3, into: Vector3, turn: Basis, holes: Array) -> void:
+	var along := turn * Vector3(1, 0, 0)
+	var sorted := holes.duplicate()
+	sorted.sort_custom(func(p: Array, q: Array) -> bool: return float(p[1]) < float(q[1]))
+	var pieces: Array = []  # [a0, a1, y0, y1]
+	var cursor := -length / 2.0
+	for o: Array in sorted:
+		var a0: float = float(o[1]) - float(o[2]) / 2.0
+		var a1: float = float(o[1]) + float(o[2]) / 2.0
+		var y0: float = o[3]
+		var y1: float = float(o[3]) + float(o[4])
+		if a0 > cursor:
+			pieces.append([cursor, a0, 0.0, WALL_H])
+		if y0 > 0.001:
+			pieces.append([a0, a1, 0.0, y0])
+		if y1 < WALL_H - 0.001:
+			pieces.append([a0, a1, y1, WALL_H])
+		cursor = a1
+	if cursor < length / 2.0:
+		pieces.append([cursor, length / 2.0, 0.0, WALL_H])
+	for p: Array in pieces:
+		var l: float = float(p[1]) - float(p[0])
+		var ht: float = float(p[3]) - float(p[2])
+		var centre := at - into * 0.05 + along * (float(p[0]) + float(p[1])) / 2.0 + Vector3(0, (float(p[2]) + float(p[3])) / 2.0, 0)
+		slabs.add(mat, Vector3(l, ht, 0.1), centre, turn)
+		Mats.collider(_static, (turn * Vector3(l, ht, 0.1)).abs(), centre, 1)
+
+
+## The stretches of a wall clear of openings that reach below `below` (and,
+## for things up by the ceiling, above `above`).
+func _spans(length: float, holes: Array, below: float, above: float = -1.0) -> Array:
+	var cuts: Array = []
+	for o: Array in holes:
+		var y0: float = o[3]
+		var y1: float = float(o[3]) + float(o[4])
+		if y0 < below and (above < 0.0 or y1 > above):
+			cuts.append(Vector2(float(o[1]) - float(o[2]) / 2.0 - 0.04, float(o[1]) + float(o[2]) / 2.0 + 0.04))
+	cuts.sort_custom(func(p: Vector2, q: Vector2) -> bool: return p.x < q.x)
+	var out: Array = []
+	var cursor := -length / 2.0
+	for c: Vector2 in cuts:
+		if c.x > cursor + 0.02:
+			out.append(Vector2(cursor, c.x))
+		cursor = maxf(cursor, c.y)
+	if cursor < length / 2.0 - 0.02:
+		out.append(Vector2(cursor, length / 2.0))
+	return out
+
+
+## The penthouse's front: floor-to-ceiling glass in slim black frames, with a
+## sliding door in the middle onto the terrace.
+func _glass_wall(pos: Vector3, width: float, height: float, yaw: float, along: Vector3) -> void:
+	var metal := Mats.lit(Color(0.07, 0.07, 0.08), 0.35, 0.6)
+	var door_w := 2.0
+	windows.append(RoomWindow.make_window(_static, "slider", Vector2(door_w, height), pos, yaw, metal))
+	var s := Slabs.new()
+	var b := Basis(Vector3.UP, yaw)
+	for side: float in [-1.0, 1.0]:
+		var a0 := door_w / 2.0
+		var a1 := width / 2.0
+		var mid := (a0 + a1) / 2.0 * side
+		var span := a1 - a0
+		var centre := pos + along * mid + Vector3(0, height / 2.0, 0) + b * Vector3(0, 0, -0.05)
+		var pane := Mats.box(_static, Vector3(span, height, 0.01), centre, RoomWindow.glass())
+		pane.basis = b
+		pane.name = "Glass"
+		Mats.collider(_static, (b * Vector3(span, height, 0.1)).abs(), centre, 1)
+		var n := maxi(1, int(ceil(span / 1.5)))
+		for i in n + 1:
+			var a := side * (a0 + span * i / n)
+			s.add(metal, Vector3(0.05, height, 0.1), pos + along * a + Vector3(0, height / 2.0, 0) + b * Vector3(0, 0, -0.05), b)
+		s.add(metal, Vector3(span, 0.06, 0.12), pos + along * mid + Vector3(0, 0.03, 0) + b * Vector3(0, 0, -0.05), b)
+		s.add(metal, Vector3(span, 0.06, 0.12), pos + along * mid + Vector3(0, height - 0.03, 0) + b * Vector3(0, 0, -0.05), b)
+	s.build(_static, "GlassFrames")
+
+
+## A ceiling light in the theme's style, with its lamp.
+func _ceiling_light(at: Vector3) -> void:
+	match str(_theme.lights):
+		"recessed":
+			var rim := MeshInstance3D.new()
+			var cyl := CylinderMesh.new()
+			cyl.top_radius = 0.1
+			cyl.bottom_radius = 0.1
+			cyl.height = 0.01
+			rim.mesh = cyl
+			rim.material_override = Mats.glow(Color(1.0, 0.95, 0.88), 3.0)
+			rim.position = at - Vector3(0, 0.004, 0)
+			_static.add_child(rim)
+		"lanterns":
+			var drop := 0.75
+			Mats.box(_static, Vector3(0.012, drop, 0.012), at - Vector3(0, drop / 2.0, 0), Mats.lit(Color(0.1, 0.08, 0.06)))
+			Mats.model(_static, "Lantern_01", at - Vector3(0, drop + 0.29, 0), 0.0, 1.0, false)
+			var flame := MeshInstance3D.new()
+			var sm := SphereMesh.new()
+			sm.radius = 0.025
+			sm.height = 0.06
+			flame.mesh = sm
+			flame.material_override = Mats.glow(Color(1.0, 0.7, 0.35), 4.0)
+			flame.position = at - Vector3(0, drop + 0.17, 0)
+			_static.add_child(flame)
+		_:
 			var cup := MeshInstance3D.new()
 			var cyl := CylinderMesh.new()
 			cyl.top_radius = 0.07
 			cyl.bottom_radius = 0.13
 			cyl.height = 0.08
 			cup.mesh = cyl
-			cup.material_override = brass
-			cup.position = Vector3(lx, WALL_H - 0.04, lz)
+			cup.material_override = Mats.lit(Color(0.75, 0.55, 0.3), 0.35, 0.8)
+			cup.position = at - Vector3(0, 0.04, 0)
 			_static.add_child(cup)
 			var glow := MeshInstance3D.new()
 			var sphere := SphereMesh.new()
@@ -190,48 +348,61 @@ func _build_shell() -> void:
 			sphere.height = 0.09
 			sphere.is_hemisphere = true
 			glow.mesh = sphere
-			glow.material_override = bulb
-			glow.position = Vector3(lx, WALL_H - 0.08, lz)
+			glow.material_override = Mats.glow(Color(1.0, 0.82, 0.6), 2.5)
+			glow.position = at - Vector3(0, 0.08, 0)
 			glow.rotation.x = PI
 			_static.add_child(glow)
-			var light := OmniLight3D.new()
-			light.position = Vector3(lx, WALL_H - 0.35, lz)
-			light.light_color = Color(1.0, 0.8, 0.58)
-			light.omni_range = s * 0.75
-			light.omni_attenuation = 1.2
-			light.shadow_enabled = false
-			_static.add_child(light)
-			_ceiling_lights.append(light)
-	# A chandelier over the middle of the room.
-	var chandelier := Mats.model(_static, "Chandelier_02", Vector3(0, WALL_H - 0.92, 0.1), 0.0, 1.0, false)
-	chandelier.name = "Chandelier"
-	var cl := OmniLight3D.new()
-	cl.position = Vector3(0, WALL_H - 0.7, 0.1)
-	cl.light_color = Color(1.0, 0.82, 0.6)
-	cl.omni_range = s * 0.6
-	cl.omni_attenuation = 1.4
-	_static.add_child(cl)
-	_ceiling_lights.append(cl)
-	# A painting between the windows.
-	var painting := Mats.model(_static, "fancy_picture_frame_01", Vector3(0, 1.75, h - 0.025), PI, 1.5, false)
-	painting.name = "Painting"
+	_add_light(at - Vector3(0, 0.35, 0), size * 0.75, 1.2)
+
+
+func _add_light(at: Vector3, reach: float, attenuation: float) -> void:
+	var light := OmniLight3D.new()
+	light.position = at
+	light.light_color = Color(1.0, 0.8, 0.58) if theme_name != "penthouse" else Color(1.0, 0.92, 0.82)
+	light.omni_range = reach
+	light.omni_attenuation = attenuation
+	light.shadow_enabled = false
+	_static.add_child(light)
+	_ceiling_lights.append(light)
 
 
 func _build_furniture() -> void:
 	var s := size
+	var rug: Array = _theme.rug
 	# A woven medallion rug in the middle (one patterned top, no stacked layers).
-	Mats.rug(_static, "red", Vector2(3.3, 2.2), Vector3(0, 0, 0.1), Color(0.11, 0.12, 0.2))
-	# Reading chair and footstool, front-right, facing into the room.
+	Mats.rug(_static, str(rug[0]), Vector2(3.3, 2.2), Vector3(0, 0, 0.1 if theme_name != "penthouse" else -0.2), rug[1])
+	match theme_name:
+		"penthouse":
+			_furnish_penthouse()
+		"treehouse":
+			_furnish_treehouse()
+		"suburban":
+			_furnish_suburban()
+		_:
+			_reading_corner("GreenChair_01", true)
+	if _lamp == null:
+		_lamp = OmniLight3D.new()
+		_lamp.position = Vector3(s / 2.0 - 1.0, 1.2, s / 2.0 - 1.6)
+		_lamp.omni_range = 3.5
+		_static.add_child(_lamp)
+	_lamp.light_color = Color(1.0, 0.75, 0.48)
+	_lamp.shadow_enabled = false
+
+
+## The reading chair front-right, with a footstool (or not) and the side
+## table with its oil lamp.
+func _reading_corner(chair_model: String, footstool: bool) -> void:
+	var s := size
 	var chair_at := Vector3(s / 2.0 - 1.3, 0, s / 2.0 - 1.4)
 	# Models face +Z: turn it to look across the room.
 	var facing := deg_to_rad(-135)
-	var chair := Mats.model(_static, "GreenChair_01", chair_at, facing)
+	var chair := Mats.model(_static, chair_model, chair_at, facing)
 	chair.name = "ReadingChair"
 	Mats.collider(chair, Vector3(0.7, 1.0, 0.7), Vector3(0, 0.5, 0), 1)
-	var fwd := Basis(Vector3.UP, facing) * Vector3(0, 0, 1)
-	var stool := Mats.model(_static, "Ottoman_01", chair_at + fwd * 0.85, facing, 0.7)
-	Mats.collider(stool, Vector3(0.88, 0.62, 0.62), Vector3(0, 0.31, 0), 1)
-	# Side table with an oil lamp and a little plant.
+	if footstool:
+		var fwd := Basis(Vector3.UP, facing) * Vector3(0, 0, 1)
+		var stool := Mats.model(_static, "Ottoman_01", chair_at + fwd * 0.85, facing, 0.7)
+		Mats.collider(stool, Vector3(0.88, 0.62, 0.62), Vector3(0, 0.31, 0), 1)
 	var table_at := Vector3(s / 2.0 - 0.5, 0, s / 2.0 - 2.25)
 	var table := Mats.model(_static, "side_table_01", table_at, -PI / 2.0)
 	Mats.collider(table, Vector3(0.55, 0.55, 0.45), Vector3(0, 0.275, 0), 1)
@@ -239,10 +410,171 @@ func _build_furniture() -> void:
 	Mats.model(_static, "potted_plant_04", table_at + Vector3(-0.05, 0.55, 0.13), 0.6)
 	_lamp = OmniLight3D.new()
 	_lamp.position = table_at + Vector3(0.05, 1.05, -0.1)
-	_lamp.light_color = Color(1.0, 0.75, 0.48)
 	_lamp.omni_range = 3.5
-	_lamp.shadow_enabled = false
 	_static.add_child(_lamp)
+
+
+## A long sofa facing the glass, a coffee table, an armchair, a pendant over
+## the table; outside, a terrace with a glass balustrade.
+func _furnish_penthouse() -> void:
+	var s := size
+	var h := s / 2.0
+	var sofa := Mats.model(_static, "sofa_03", Vector3(0, 0, -0.75), 0.0)
+	Mats.collider(sofa, Vector3(2.7, 0.8, 0.9), Vector3(0, 0.4, 0), 1)
+	var table := Mats.model(_static, "modern_coffee_table_02", Vector3(0, 0, 0.45), 0.0)
+	Mats.collider(table, Vector3(1.2, 0.37, 1.2), Vector3(0, 0.18, 0), 1)
+	var chair := Mats.model(_static, "modern_arm_chair_01", Vector3(1.85, 0, 0.35), -PI / 2.0)
+	Mats.collider(chair, Vector3(0.8, 0.9, 0.9), Vector3(0, 0.45, 0), 1)
+	Mats.model(_static, "modern_ceiling_lamp_01", Vector3(0, WALL_H - 1.17, 0.45), 0.0, 1.0, false)
+	_lamp = OmniLight3D.new()
+	_lamp.position = Vector3(0, WALL_H - 1.1, 0.45)
+	_lamp.omni_range = 4.0
+	_static.add_child(_lamp)
+	for side: float in [-1.0, 1.0]:
+		Mats.model(_static, "potted_plant_02", Vector3(side * (h - 0.45), 0, h - 0.45))
+	# The terrace.
+	var deck := 3.5
+	var slabs := Slabs.new()
+	var boards := Mats.pbr("wood_planks_grey", 1.5, Color(0.95, 0.93, 0.9))
+	var metal := Mats.lit(Color(0.07, 0.07, 0.08), 0.35, 0.6)
+	var stone := Mats.pbr("concrete_floor_02", 2.0, Color(0.85, 0.85, 0.85))
+	slabs.add(boards, Vector3(s, 0.1, deck), Vector3(0, -0.05, h + deck / 2.0))
+	slabs.add(stone, Vector3(s + 0.3, 0.35, deck + 0.15), Vector3(0, -0.275, h + deck / 2.0 + 0.075))
+	Mats.collider(_static, Vector3(s, 0.1, deck), Vector3(0, -0.05, h + deck / 2.0), 1)
+	var rail_h := 1.1
+	var edges := [
+		[Vector3(0, 0, h + deck), s, Basis.IDENTITY],
+		[Vector3(-h, 0, h + deck / 2.0), deck, Basis(Vector3.UP, PI / 2.0)],
+		[Vector3(h, 0, h + deck / 2.0), deck, Basis(Vector3.UP, PI / 2.0)],
+	]
+	for e: Array in edges:
+		var at: Vector3 = e[0]
+		var l: float = e[1]
+		var b: Basis = e[2]
+		var pane := Mats.box(_static, Vector3(l, rail_h - 0.1, 0.012), at + Vector3(0, rail_h / 2.0, 0), RoomWindow.glass())
+		pane.basis = b
+		slabs.add(metal, Vector3(l + 0.05, 0.05, 0.06), at + Vector3(0, rail_h, 0), b)
+		Mats.collider(_static, (b * Vector3(l, rail_h + 0.4, 0.1)).abs(), at + Vector3(0, (rail_h + 0.4) / 2.0, 0), 1)
+	slabs.build(_static, "Terrace")
+	for side: float in [-1.0, 1.0]:
+		Mats.model(_static, "mid_century_lounge_chair", Vector3(side * (h - 1.2), 0, h + 1.9), side * deg_to_rad(-20) + PI)
+		Mats.model(_static, "potted_plant_02", Vector3(side * (h - 0.4), 0, h + deck - 0.4))
+
+
+## A stove by the trunk, floor cushions, a lantern; outside, a deck with a
+## rope ladder, and the posts the house stands on.
+func _furnish_treehouse() -> void:
+	var s := size
+	var h := s / 2.0
+	# The tree the house is built round, up through floor and ceiling.
+	_bark(Vector3(-h + 0.45, -6.0, h - 0.45), 6.0 + WALL_H + 0.2, 0.5)
+	# The stove on the left wall, clear of the windows.
+	var stove_at := Vector3(-h + 0.5, 0, h - 1.75)
+	Mats.model(_static, "barrel_stove", stove_at, PI / 2.0)
+	Mats.box(_static, Vector3(0.12, WALL_H - 0.86, 0.12), stove_at + Vector3(0, (WALL_H + 0.86) / 2.0, 0), Mats.lit(Color(0.12, 0.12, 0.13), 0.5, 0.6))
+	var fire := OmniLight3D.new()
+	fire.position = stove_at + Vector3(0.45, 0.5, 0)
+	fire.light_color = Color(1.0, 0.55, 0.25)
+	fire.light_energy = 0.8
+	fire.omni_range = 2.5
+	_static.add_child(fire)
+	var cushions := Mats.model(_static, "throw_pillows_01", Vector3(h - 1.2, 0, h - 1.4), deg_to_rad(-135))
+	cushions.name = "Cushions"
+	var lantern_at := Vector3(h - 0.5, 0, h - 2.3)
+	Mats.model(_static, "wooden_lantern_01", lantern_at)
+	_lamp = OmniLight3D.new()
+	_lamp.position = lantern_at + Vector3(0, 0.45, 0)
+	_lamp.omni_range = 3.5
+	_static.add_child(_lamp)
+	# Outside: the deck by the door, its railing and the ladder down.
+	var planks := Mats.pbr("weathered_planks", 1.5, Color(0.9, 0.85, 0.8))
+	var rail := Mats.pbr("wooden_planks", 1.5, Color(0.8, 0.7, 0.6))
+	var slabs := Slabs.new()
+	var deck := Vector2(3.4, 2.2)
+	slabs.add(planks, Vector3(deck.x, 0.1, deck.y), Vector3(0, -0.05, h + deck.y / 2.0))
+	Mats.collider(_static, Vector3(deck.x, 0.1, deck.y), Vector3(0, -0.05, h + deck.y / 2.0), 1)
+	for px: float in [-deck.x / 2.0 + 0.05, deck.x / 2.0 - 0.05]:
+		for pz: float in [h + 0.05, h + deck.y - 0.05]:
+			slabs.add(rail, Vector3(0.09, 1.05, 0.09), Vector3(px, 0.525, pz))
+	var sides := [
+		[Vector3(0, 0, h + deck.y - 0.05), deck.x, Basis.IDENTITY],
+		[Vector3(-deck.x / 2.0 + 0.05, 0, h + deck.y / 2.0), deck.y, Basis(Vector3.UP, PI / 2.0)],
+		[Vector3(deck.x / 2.0 - 0.05, 0, h + deck.y / 2.0), deck.y, Basis(Vector3.UP, PI / 2.0)],
+	]
+	for e: Array in sides:
+		var at: Vector3 = e[0]
+		var l: float = e[1]
+		var b: Basis = e[2]
+		for y: float in [0.5, 1.0]:
+			slabs.add(rail, Vector3(l, 0.07, 0.05), at + Vector3(0, y, 0), b)
+		Mats.collider(_static, (b * Vector3(l, 1.4, 0.1)).abs(), at + Vector3(0, 0.7, 0), 1)
+	# Beams under the floor, and the posts down to the forest floor.
+	for z: float in [-h + 0.3, 0.0, h - 0.3, h + deck.y - 0.2]:
+		slabs.add(rail, Vector3(s + 0.2, 0.25, 0.2), Vector3(0, -0.225, z))
+	slabs.build(_static, "Deck")
+	for p: Vector3 in [Vector3(h - 0.3, 0, -h + 0.3), Vector3(-h + 0.3, 0, -h + 0.3), Vector3(h - 0.3, 0, h - 0.3), Vector3(-1.5, 0, h + deck.y - 0.2), Vector3(1.5, 0, h + deck.y - 0.2)]:
+		_bark(p + Vector3(0, -6.0, 0), 5.9, 0.18)
+	# A rope ladder hanging off the side of the deck.
+	var rope := Mats.lit(Color(0.62, 0.52, 0.36), 0.9)
+	var lx := deck.x / 2.0 + 0.05
+	var lz := h + deck.y / 2.0
+	for dz: float in [-0.25, 0.25]:
+		Mats.box(_static, Vector3(0.025, 6.0, 0.025), Vector3(lx, -3.0, lz + dz), rope)
+	var y := -0.3
+	while y > -5.8:
+		Mats.box(_static, Vector3(0.05, 0.04, 0.55), Vector3(lx, y, lz), rail)
+		y -= 0.35
+
+
+func _bark(base: Vector3, height: float, radius: float) -> void:
+	var m := Mats.pbr("bark_willow_02", 1.0).duplicate() as StandardMaterial3D
+	m.uv1_scale = Vector3(maxf(1.0, round(TAU * radius / 1.2)), height / 1.2, 1)
+	var trunk := MeshInstance3D.new()
+	var cyl := CylinderMesh.new()
+	cyl.top_radius = radius * 0.92
+	cyl.bottom_radius = radius * 1.1
+	cyl.height = height
+	cyl.radial_segments = 14
+	trunk.mesh = cyl
+	trunk.material_override = m
+	trunk.position = base + Vector3(0, height / 2.0, 0)
+	trunk.name = "Trunk"
+	_static.add_child(trunk)
+	if base.y + height > 0.5:
+		Mats.collider(_static, Vector3(radius * 1.6, WALL_H, radius * 1.6), Vector3(base.x, WALL_H / 2.0, base.z), 1)
+
+
+## A sofa and coffee table on the rug, the tiled stove in the corner and the
+## armchair with its lamp by the window.
+func _furnish_suburban() -> void:
+	var s := size
+	var h := s / 2.0
+	var sofa := Mats.model(_static, "Sofa_01", Vector3(0, 0, -0.7), 0.0)
+	Mats.collider(sofa, Vector3(1.57, 0.8, 0.66), Vector3(0, 0.4, 0), 1)
+	var table := Mats.model(_static, "CoffeeTable_01", Vector3(0, 0, 0.45), 0.0, 0.8)
+	Mats.collider(table, Vector3(1.2, 0.42, 0.78), Vector3(0, 0.21, 0), 1)
+	# In the front-left corner, its fire facing into the room.
+	var stove := Mats.model(_static, "scandinavian_masonry_heater", Vector3(-h + 0.64, 0, h - 0.72), PI)
+	Mats.collider(stove, Vector3(1.17, 2.36, 1.34), Vector3(0, 1.18, 0), 1)
+	var fire := OmniLight3D.new()
+	fire.position = Vector3(-h + 0.64, 0.6, h - 1.6)
+	fire.light_color = Color(1.0, 0.55, 0.25)
+	fire.light_energy = 0.6
+	fire.omni_range = 2.2
+	_static.add_child(fire)
+	_reading_corner("ArmChair_01", false)
+	Mats.model(_static, "modern_ceiling_lamp_01", Vector3(0, WALL_H - 1.17, 0.1), 0.0, 1.0, false)
+	_add_light(Vector3(0, WALL_H - 1.05, 0.1), s * 0.6, 1.4)
+
+
+## Build (or rebuild) the view outside for the season.
+func _build_outdoors() -> void:
+	if _outdoors != null:
+		_outdoors.queue_free()
+	_outdoors = Outdoors.new()
+	_outdoors.name = "Outdoors"
+	add_child(_outdoors)
+	_outdoors.build(str(_theme.outside), season_name, size)
 
 
 func _place_cases(pieces: Array) -> void:
@@ -350,25 +682,45 @@ func use_environment(env: Environment) -> void:
 
 func apply_lighting(preset: String) -> void:
 	var env := _home_env
+	var sky := "evening"
 	match preset:
 		"day":
-			env.ambient_light_color = Color(0.85, 0.82, 0.78)
-			env.ambient_light_energy = 0.75
+			env.ambient_light_color = Color(0.85, 0.84, 0.82) if theme_name == "penthouse" else Color(0.85, 0.82, 0.78)
+			env.ambient_light_energy = 0.85 if theme_name == "penthouse" else 0.75
 			_set_ceiling(0.6)
 			_lamp.light_energy = 0.4
-			_window_mat.albedo_color = Color(0.75, 0.88, 1.0)
+			sky = "overcast" if season_name == "winter" else "day"
 		"lamp":
 			env.ambient_light_color = Color(0.5, 0.4, 0.32)
 			env.ambient_light_energy = 0.12
 			_set_ceiling(0.08)
 			_lamp.light_energy = 2.4
-			_window_mat.albedo_color = Color(0.03, 0.05, 0.12)
+			sky = "night"
 		_:
 			env.ambient_light_color = Color(0.8, 0.66, 0.5)
 			env.ambient_light_energy = 0.55
 			_set_ceiling(1.0)
 			_lamp.light_energy = 1.3
-			_window_mat.albedo_color = Color(0.08, 0.12, 0.25)
+	env.background_mode = Environment.BG_SKY
+	env.background_energy_multiplier = 0.45 if sky == "night" else 1.0
+	env.sky = _sky(sky)
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
+	if _outdoors != null:
+		_outdoors.apply_lighting(preset)
+
+
+## A sky panorama (assets/skies), seen through the windows.
+func _sky(name: String) -> Sky:
+	if not _skies.has(name):
+		var mat := PanoramaSkyMaterial.new()
+		mat.panorama = load("res://assets/skies/%s.jpg" % name)
+		mat.filter = true
+		var sky := Sky.new()
+		sky.sky_material = mat
+		sky.radiance_size = Sky.RADIANCE_SIZE_32
+		_skies[name] = sky
+	return _skies[name]
 
 
 func _set_ceiling(energy: float) -> void:

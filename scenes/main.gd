@@ -52,7 +52,7 @@ func _ready() -> void:
 	if not player.xr_active:
 		_build_desktop_overlay()
 
-	Settings.changed.connect(func() -> void: home.apply_lighting(Settings.lighting))
+	Settings.changed.connect(home.apply_settings)
 	Library.loading_started.connect(func() -> void:
 		_show_board("Stocking the shelves...", "Fetching your library from %s" % Api.base_url())
 		wrist.set_status("Loading..."))

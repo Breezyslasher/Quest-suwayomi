@@ -26,6 +26,10 @@ var smooth_movement := true
 var snap_turn := true
 ## "evening", "day" or "lamp"
 var lighting := "evening"
+## Which library room you live in (RoomTheme.THEMES).
+var room_theme := "study"
+## "auto" (by today's date) or "spring", "summer", "autumn", "winter".
+var season := "auto"
 
 # Covers
 ## Per-volume covers from MangaDex for series you track in Suwayomi.
@@ -96,6 +100,8 @@ func load_settings() -> void:
 	smooth_movement = bool(cfg.get_value("comfort", "smooth_movement", true))
 	snap_turn = bool(cfg.get_value("comfort", "snap_turn", true))
 	lighting = str(cfg.get_value("comfort", "lighting", "evening"))
+	room_theme = str(cfg.get_value("room", "theme", "study"))
+	season = str(cfg.get_value("room", "season", "auto"))
 	volume_covers = bool(cfg.get_value("covers", "volume_covers", true))
 	spine_style = str(cfg.get_value("covers", "spine_style", "edge_wrap"))
 	show_nsfw = bool(cfg.get_value("stores", "show_nsfw", false))
@@ -117,6 +123,8 @@ func save_settings() -> void:
 	cfg.set_value("comfort", "smooth_movement", smooth_movement)
 	cfg.set_value("comfort", "snap_turn", snap_turn)
 	cfg.set_value("comfort", "lighting", lighting)
+	cfg.set_value("room", "theme", room_theme)
+	cfg.set_value("room", "season", season)
 	cfg.set_value("covers", "volume_covers", volume_covers)
 	cfg.set_value("covers", "spine_style", spine_style)
 	cfg.set_value("stores", "show_nsfw", show_nsfw)
@@ -124,6 +132,13 @@ func save_settings() -> void:
 	cfg.set_value("stores", "look", store_look)
 	cfg.save(PATH)
 	changed.emit()
+
+
+## The season outside the library's windows now.
+func season_now() -> String:
+	if season in Outdoors.SEASONS:
+		return season
+	return Outdoors.season_for_month(int(Time.get_date_dict_from_system().month))
 
 
 ## "192.168.1.50" -> "http://192.168.1.50:4567"; keeps an explicit scheme/port.

@@ -26,4 +26,6 @@ shrunk to 2048x1024: kloofendal_48d_partly_cloudy_puresky,
 kloofendal_overcast_puresky, belfast_sunset_puresky, qwantani_night_puresky.
 
 The comic-shop murals, halftone, checker floor, starburst and Tokyo banner in
-`assets/textures/art` are drawn by `tools/make_store_art.py` (no outside art).
+`assets/textures/art` are drawn by `tools/make_store_art.py` (no outside art);
+the city tower facades by `tools/make_outdoor_art.py`; the rugs by
+`tools/make_rugs.py`.
