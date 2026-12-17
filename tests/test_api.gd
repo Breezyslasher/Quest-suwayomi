@@ -107,6 +107,8 @@ func _test_stores() -> void:
 	check(p3.mangas.size() == 10 and not p3.has_next, "Popular page 3 is the last")
 	var latest := await Api.fetch_store_page(shop, "LATEST", 1)
 	check(latest.mangas.size() == 12, "Latest: 12 books")
+	var found := await Api.fetch_store_page(shop, "SEARCH", 1, "fox")
+	check(found.error.is_empty() and found.mangas.size() == 10 and str(found.mangas[0].title).ends_with("Fox"), "search a store: %s" % [found.error])
 	check(p1.mangas[0].in_library and Library.owns(int(p1.mangas[0].id)), "a series you have shows as owned")
 	var book: Dictionary = p1.mangas[1]
 	check(not book.in_library and not Library.owns(int(book.id)), "a store book isn't owned yet")

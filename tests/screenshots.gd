@@ -130,6 +130,13 @@ func _ready() -> void:
 	cam.look_at(store.to_global(Vector3(-BookStore.ROOM_W / 2.0, 1.1, -1.5)))
 	await _frames(10)
 	await _shot("9d_store_left")
+	# Search at the catalogue: results on the left wall.
+	store.search("fox")
+	await _wait(2.0)
+	cam.global_position = store.to_global(Vector3(-BookStore.ROOM_W / 2.0 + 2.3, 1.6, BookStore.SEARCH_Z + 0.9))
+	cam.look_at(store.to_global(Vector3(-BookStore.ROOM_W / 2.0, 1.2, BookStore.SEARCH_Z + 0.4)))
+	await _frames(10)
+	await _shot("9f_search")
 	cam.global_position = store.to_global(Vector3(0.0, 1.6, 0.0))
 	cam.look_at(store.to_global(Vector3(BookStore.ROOM_W / 2.0, 0.8, 2.6)))
 	await _frames(10)

@@ -296,9 +296,16 @@ func _test_store() -> void:
 	add_child(store)
 	store.position = Vector3(0, 0, 400)
 	var log := {"pages": [], "details": 0, "bought": []}
-	store.fetch_page = func(src: String, kind: String, page: int) -> Dictionary:
+	store.fetch_page = func(src: String, kind: String, page: int, q: String) -> Dictionary:
 		log.pages.append("%s %s %d" % [src, kind, page])
 		await get_tree().process_frame
+		if kind == "SEARCH":
+			log.pages.append("q=" + q)
+			var hits: Array = []
+			if q == "fox":
+				for i in 30:
+					hits.append({"id": 900 + i, "title": "Fox %d" % i, "thumbnail": "", "description": "", "chapter_count": 0, "categories": [], "in_library": false})
+			return {"mangas": hits.slice((page - 1) * 20, page * 20), "has_next": page * 20 < hits.size(), "error": ""}
 		var out: Array = []
 		var n := 20
 		if kind == "LATEST":
@@ -327,6 +334,34 @@ func _test_store() -> void:
 	check(log.pages.has("77 POPULAR 1") and log.pages.has("77 POPULAR 3"), "bestsellers fetched page by page: %s" % [log.pages])
 	check((pop.books as Array).size() == BookStore.WALL_COLS * BookStore.WALL_ROWS, "bestsellers wall filled (%d)" % (pop.books as Array).size())
 	check((store.shelves.LATEST.books as Array).size() == 18, "new arrivals table filled")
+	# Search: type at the catalogue, results go on the left wall.
+	check((store.shelves.SEARCH.books as Array).is_empty() and store._query_label.text == "Type a title...", "no search to start with")
+	var kb: VRKeyboard = store.find_child("Catalogue", true, false).find_children("*", "VRKeyboard", true, false)[0]
+	for ch in "fox":
+		kb.typed.emit(ch)
+	check(store.query == "fox" and store._query_label.text == "fox_", "typing at the catalogue")
+	kb.enter.emit()
+	for i in 10:
+		await get_tree().process_frame
+	var found: Array = store.shelves.SEARCH.books
+	check(log.pages.has("q=fox") and found.size() == BookStore.SEARCH_COLS * BookStore.SEARCH_LEDGES.size(), "search results on the wall (%d)" % found.size())
+	check(found[0].manga.title == "Fox 0" and (found[0] as Book).for_sale and absf(found[0].global_position.x - (store.global_position.x - BookStore.ROOM_W / 2.0)) < 0.3, "face-out on the left wall")
+	check((store.shelves.SEARCH.status as Label3D).text.begins_with("\"fox\": 1-24"), "status says what was found: %s" % (store.shelves.SEARCH.status as Label3D).text)
+	store.shelves.SEARCH.restock.press()
+	for i in 10:
+		await get_tree().process_frame
+	check((store.shelves.SEARCH.books as Array).size() == 6 and store.shelves.SEARCH.books[0].manga.title == "Fox 24", "more results")
+	kb.backspace.emit()
+	kb.backspace.emit()
+	kb.backspace.emit()
+	for ch in "zzz":
+		kb.typed.emit(ch)
+	kb.enter.emit()
+	for i in 10:
+		await get_tree().process_frame
+	check((store.shelves.SEARCH.books as Array).is_empty() and (store.shelves.SEARCH.status as Label3D).text.contains("Nothing found"), "nothing found")
+	store._reset_search()
+	check(store.query.is_empty() and not store.shelves.SEARCH.restock.visible, "clear")
 	var first: Book = pop.books[0]
 	check(first.is_owned() and first._owned_tag != null, "a series you have wears the In your library sticker")
 	check(not (pop.books[1] as Book).is_owned(), "others don't")
@@ -341,7 +376,7 @@ func _test_store() -> void:
 	for i in 10:
 		await get_tree().process_frame
 	check(int(pop.offset) == 0 and (pop.books as Array).size() == 56, "after the last, restock starts over")
-	check(log.pages.size() == 4, "without asking the server again")
+	check(log.pages.filter(func(p: String) -> bool: return p.contains("POPULAR") or p.contains("LATEST")).size() == 4, "without asking the server again")
 
 	# Pick one up: its blurb comes.
 	var book: Book = pop.books[3]

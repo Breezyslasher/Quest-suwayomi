@@ -63,6 +63,7 @@ Every store has the same layout, with its name over the back wall:
 - **Bestsellers wall:** the source's Popular list, face-out on ledges.
 - **New Arrivals table:** its Latest list, lying cover-up. Stores without a Latest list say so on the table.
 - **Restock:** puts the next lot of books out, fetching more from the source as needed. After the last lot it starts again from the top.
+- **Search:** type a title on the catalogue's keyboard (by the left wall) and press Enter: what the store finds goes face-out on the Search Results wall. "More results" shows the next lot; "Clear" takes them down.
 - **Pick a book up:** its blurb is fetched and printed on the back cover.
 - **Open a book:** reads a sample of the first chapter. Nothing is marked as read.
 - **Register:** put a book down on the counter to buy it, then pick the category it goes in, or "No category" for the Library bookcase. Buying adds the series to your Suwayomi library in that category, and it appears on that bookcase at home straight away. Series you already have carry an "In your library" sticker, and the register won't sell them twice.

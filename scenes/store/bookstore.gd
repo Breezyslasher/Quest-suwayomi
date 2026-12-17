@@ -4,6 +4,8 @@ extends Node3D
 ##
 ##   Bestsellers wall .. the source's Popular list, face-out on ledges
 ##   New Arrivals ...... its Latest list, lying cover-up on a table
+##   Search ............ type a title at the catalogue on the left; what the
+##                       store finds goes face-out on the wall behind it
 ##   Restock ........... next lot of books (pages are fetched as needed)
 ##   Register .......... put a book down on the counter to buy it: pick a
 ##                       category and it's on your shelves at home
@@ -33,9 +35,13 @@ const COUNTER_POS := Vector3(2.9, 0, -0.4)
 const COUNTER_TOP := 1.0
 ## Books lean back against the wall this much (radians).
 const LEAN := 0.14
+## The search results wall, on the left wall, and the catalogue beside it.
+const SEARCH_COLS := 8
+const SEARCH_LEDGES := [0.88, 1.22, 1.56]
+const SEARCH_Z := -1.1
 
-## Fetches a page of a store: (source_id, kind, page) -> {mangas, has_next,
-## error}. Tests swap these for their own.
+## Fetches a page of a store: (source_id, kind, page, query) -> {mangas,
+## has_next, error}. Tests swap these for their own.
 var fetch_page: Callable = Api.fetch_store_page
 ## (manga_id) -> {manga, error}
 var fetch_details: Callable = Api.fetch_details
@@ -44,8 +50,8 @@ var buy_on_server: Callable = Api.buy
 
 var source: Dictionary = {}
 var books_root: Node3D
-## "POPULAR" / "LATEST" -> {buffer, offset, page, has_next, books, slots,
-## status: Label3D, busy}
+## "POPULAR" / "LATEST" / "SEARCH" -> {buffer, offset, page, has_next,
+## books, slots, status: Label3D, busy, query}
 var shelves := {}
 var _name_sign: Label3D
 var _lang_sign: Label3D
@@ -60,6 +66,9 @@ var _pending: Book
 var _pending_home: Transform3D
 var _visit := 0
 var _note_tween: Tween
+var _query_label: Label3D
+## What's typed at the catalogue.
+var query := ""
 ## The store's own lighting: brighter and whiter than the library at home.
 var environment: Environment
 
@@ -71,6 +80,7 @@ func _ready() -> void:
 	_build_room()
 	_build_wall()
 	_build_table()
+	_build_search()
 	_build_counter()
 	_build_exit()
 	Book.drop_handlers.append(try_checkout)
@@ -110,6 +120,7 @@ func open_source(src: Dictionary) -> void:
 		sh.offset = 0
 		sh.page = 0
 		sh.has_next = true
+	_reset_search()
 	var latest: Dictionary = shelves.LATEST
 	if not bool(src.get("latest", true)):
 		latest.has_next = false
@@ -143,12 +154,13 @@ func restock(kind: String, from_top := false) -> void:
 	var start: int = 0 if from_top else int(sh.offset) + cap
 	if not from_top and (sh.books as Array).is_empty():
 		start = int(sh.offset)  # nothing out yet (it failed): try again
-	sh.status.text = "Restocking..." if not from_top else "Stocking the shelves..."
+	sh.status.text = "Restocking..." if not from_top else ("Searching..." if kind == "SEARCH" else "Stocking the shelves...")
+	var asked := str(sh.query)
 	var err := ""
 	while (sh.buffer as Array).size() < start + cap and sh.has_next:
-		var res: Dictionary = await fetch_page.call(str(source.get("id", "")), kind, int(sh.page) + 1)
-		if visit != _visit:
-			return  # left the store meanwhile
+		var res: Dictionary = await fetch_page.call(str(source.get("id", "")), kind, int(sh.page) + 1, str(sh.query))
+		if visit != _visit or str(sh.query) != asked:
+			return  # left the store, or searched for something else, meanwhile
 		if not res.error.is_empty():
 			err = res.error
 			break
@@ -165,15 +177,22 @@ func restock(kind: String, from_top := false) -> void:
 	var buffer: Array = sh.buffer
 	if start >= buffer.size():
 		if not err.is_empty() or buffer.is_empty():
-			sh.status.text = "Couldn't get books: %s" % err if not err.is_empty() else "Nothing on sale here."
+			if not err.is_empty():
+				sh.status.text = "Couldn't get books: %s" % err
+			elif kind == "SEARCH":
+				_lay_out(kind, [])
+				sh.status.text = "Nothing found for \"%s\"." % sh.query
+			else:
+				sh.status.text = "Nothing on sale here."
 			return
 		start = 0  # the end of the list: back to the top sellers
 	sh.offset = start
 	_lay_out(kind, buffer.slice(start, start + cap))
 	var last_page: bool = not sh.has_next and start + cap >= buffer.size()
-	sh.status.text = "%d-%d%s%s" % [start + 1, start + mini(cap, buffer.size() - start),
+	sh.status.text = "%s%d-%d%s%s" % ["\"%s\": " % sh.query if kind == "SEARCH" else "",
+		start + 1, start + mini(cap, buffer.size() - start),
 		" of %d" % buffer.size() if not sh.has_next else "",
-		"  ·  Restock starts over" if last_page else ""]
+		("  ·  More starts over" if kind == "SEARCH" else "  ·  Restock starts over") if last_page and buffer.size() > cap else ""]
 	if not err.is_empty():
 		sh.status.text += "  (couldn't get more: %s)" % err
 
@@ -216,6 +235,55 @@ func _on_grabbed(book: Book) -> void:
 	book.set_details(res.manga)
 	if bool(res.manga.get("in_library", false)):
 		book.set_owned(true)
+
+
+# -------------------------------------------------------------------- search
+
+## Search this store for a title: what it finds goes on the results wall.
+func search(text: String) -> void:
+	var q := text.strip_edges()
+	if q.is_empty():
+		_reset_search()
+		return
+	var sh: Dictionary = shelves.SEARCH
+	if sh.busy:
+		return
+	query = q
+	_show_query()
+	sh.query = q
+	sh.buffer = []
+	sh.offset = 0
+	sh.page = 0
+	sh.has_next = true
+	sh.restock.visible = true
+	await restock("SEARCH", true)
+
+
+## Clear the search: the results come down and the catalogue is blank.
+func _reset_search() -> void:
+	var sh: Dictionary = shelves.SEARCH
+	sh.busy = false
+	sh.query = ""
+	sh.buffer = []
+	sh.offset = 0
+	sh.page = 0
+	sh.has_next = true
+	_lay_out("SEARCH", [])
+	sh.status.text = "Search this store at the catalogue."
+	sh.restock.visible = false
+	query = ""
+	_show_query()
+
+
+func _show_query() -> void:
+	if _query_label == null:
+		return
+	if query.is_empty():
+		_query_label.text = "Type a title..."
+		_query_label.modulate = Color(0.1, 0.1, 0.12, 0.5)
+	else:
+		_query_label.text = ("..." + query.right(26) if query.length() > 28 else query) + "_"
+		_query_label.modulate = Color(0.1, 0.1, 0.12)
 
 
 # ------------------------------------------------------------------ checkout
@@ -415,6 +483,19 @@ func _build_room() -> void:
 	_lang_sign.font = Book.spine_font("edge_wrap")
 
 
+## A framed title board standing at `base` (its bottom edge), facing +Z.
+func _title_board(parent: Node3D, text: String, base: Vector3, width: float) -> void:
+	var b := Slabs.new()
+	var h := 0.2
+	b.add(Mats.lit(Color(0.12, 0.26, 0.22), 0.6), Vector3(width - 0.04, h - 0.04, 0.03), base + Vector3(0, h / 2.0, 0))
+	for side: float in [-1.0, 1.0]:
+		b.add(_wood(), Vector3(width, 0.025, 0.045), base + Vector3(0, h / 2.0 + side * (h / 2.0 - 0.0125), 0.004))
+		b.add(_wood(), Vector3(0.025, h, 0.045), base + Vector3(side * (width / 2.0 - 0.0125), h / 2.0, 0.004))
+	b.build(parent, "TitleBoard")
+	var l := Mats.label(parent, text, 0.0011, Color(0.98, 0.85, 0.45), base + Vector3(0, h / 2.0, 0.018), 96)
+	l.font = Book.spine_font("edge_wrap")
+
+
 ## The store's woodwork.
 static func _wood() -> StandardMaterial3D:
 	return Mats.pbr("walnut_veneer", 1.0, Color(0.85, 0.75, 0.68))
@@ -427,7 +508,7 @@ func _make_shelf(kind: String, slots: Array, restock_parent: Node3D, restock_pos
 	var b := UIButton.make(restock_parent, "Restock " + title, button_size, restock_pos, Color(0.18, 0.36, 0.3))
 	b.pressed.connect(func() -> void: restock(kind))
 	var status := Mats.label(restock_parent, "", 0.0006, Color(0.85, 0.88, 0.8), status_pos, 48)
-	shelves[kind] = {"buffer": [], "offset": 0, "page": 0, "has_next": true, "books": [], "slots": slots, "status": status, "busy": false, "restock": b}
+	shelves[kind] = {"buffer": [], "offset": 0, "page": 0, "has_next": true, "books": [], "slots": slots, "status": status, "busy": false, "restock": b, "query": ""}
 
 
 ## Bestsellers: face-out on ledges across the back wall.
@@ -457,8 +538,8 @@ func _build_wall() -> void:
 	unit.build(self, "Bestsellers")
 	Mats.contact_shadow(self, Vector2(width + 0.16, 0.32), Vector3(0, 0, z + 0.16))
 	Mats.collider(self, Vector3(width, 0.6, 0.3), Vector3(0, 0.3, z + 0.15), 1)
-	var title := Mats.label(self, "BESTSELLERS", 0.0012, Color(0.98, 0.85, 0.45), Vector3(0, 2.0, z + 0.04), 96)
-	title.font = Book.spine_font("edge_wrap")
+	# The title on a board standing on the cornice, clear of the books.
+	_title_board(self, "BESTSELLERS", Vector3(0, top, z + 0.26), 1.4)
 	var slots: Array = []
 	var lean := Basis(Vector3.RIGHT, -LEAN)
 	for row in WALL_ROWS:
@@ -530,6 +611,99 @@ func _build_table() -> void:
 	(shelves.LATEST.status as Label3D).pixel_size = 0.00045
 	(shelves.LATEST.status as Label3D).width = 0.6 / 0.00045
 	(shelves.LATEST.status as Label3D).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+## Search results: face-out on ledges along the left wall, with the
+## catalogue (a keyboard on a lectern) beside them.
+func _build_search() -> void:
+	var wall := Node3D.new()
+	wall.name = "SearchWall"
+	wall.position = Vector3(-ROOM_W / 2.0, 0, SEARCH_Z)
+	wall.rotation.y = PI / 2.0  # its front (+Z) faces into the room
+	add_child(wall)
+	var width := SEARCH_COLS * WALL_PITCH + 0.16
+	var wood := _wood()
+	var unit := Slabs.new()
+	var top_y := 1.98
+	var base_h := 0.45
+	unit.add(Mats.lit(Color(0.2, 0.36, 0.3), 0.8), Vector3(width, top_y - base_h, 0.03), Vector3(0, (top_y + base_h) / 2.0, 0.015))
+	for side: float in [-1.0, 1.0]:
+		unit.add(wood, Vector3(0.08, top_y, 0.32), Vector3(side * (width / 2.0 + 0.04), top_y / 2.0, 0.16))
+	unit.add(wood, Vector3(width, base_h, 0.3), Vector3(0, base_h / 2.0, 0.15))
+	for i in 2:
+		unit.add(Mats.lit(Color(0.16, 0.32, 0.27), 0.6), Vector3(width / 2.0 - 0.08, base_h - 0.16, 0.012), Vector3((i - 0.5) * width / 2.0, base_h / 2.0, 0.306))
+	unit.add(wood, Vector3(width + 0.2, 0.03, 0.34), Vector3(0, base_h + 0.015, 0.17))
+	var top := top_y
+	for st: Vector3 in [Vector3(0.18, 0.05, 0.34), Vector3(0.24, 0.035, 0.38), Vector3(0.3, 0.03, 0.42)]:
+		unit.add(wood, Vector3(width + st.x, st.y, st.z), Vector3(0, top + st.y / 2.0, st.z / 2.0))
+		top += st.y
+	for ly: float in SEARCH_LEDGES:
+		unit.add(wood, Vector3(width, 0.025, 0.1), Vector3(0, ly - 0.0125, 0.05))
+		unit.add(wood, Vector3(width, 0.03, 0.01), Vector3(0, ly + 0.003, 0.105))
+		Mats.collider(wall, Vector3(width, 0.025, 0.1), Vector3(0, ly - 0.0125, 0.05), 1)
+	unit.build(wall, "Unit")
+	Mats.contact_shadow(wall, Vector2(width + 0.16, 0.32), Vector3(0, 0, 0.16))
+	Mats.collider(wall, Vector3(width, base_h + 0.03, 0.3), Vector3(0, (base_h + 0.03) / 2.0, 0.15), 1)
+	_title_board(wall, "SEARCH RESULTS", Vector3(0, top, 0.26), 1.3)
+	var slots: Array = []
+	var lean := Basis(Vector3.RIGHT, -LEAN)
+	for row in SEARCH_LEDGES.size():
+		var ly: float = SEARCH_LEDGES[SEARCH_LEDGES.size() - 1 - row]
+		for col in SEARCH_COLS:
+			var x := (col - (SEARCH_COLS - 1) / 2.0) * WALL_PITCH
+			var centre := Vector3(x, ly + Book.HEIGHT / 2.0 * cos(LEAN) + 0.002, 0.085 - Book.HEIGHT / 2.0 * sin(LEAN))
+			slots.append(wall.transform * Transform3D(lean, centre))
+	_make_shelf("SEARCH", slots, wall, Vector3(-0.42, base_h - 0.17, 0.312), Vector2(0.4, 0.08), Vector3(0.36, base_h - 0.17, 0.32), "more results")
+	var sh: Dictionary = shelves.SEARCH
+	sh.restock.text = "More results"
+	var status := sh.status as Label3D
+	status.modulate = Color(1.0, 0.93, 0.8)
+	status.outline_size = 0
+	status.pixel_size = 0.0009
+	status.width = 0.62 / 0.0009
+	status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	sh.restock.visible = false
+	status.text = "Search this store at the catalogue."
+
+	# The catalogue: a lectern with a keyboard, beside the results.
+	var stand := Node3D.new()
+	stand.name = "Catalogue"
+	stand.position = Vector3(-ROOM_W / 2.0 + 0.75, 0, SEARCH_Z + width / 2.0 + 0.75)
+	stand.rotation.y = deg_to_rad(65)  # facing the room, turned towards the results
+	add_child(stand)
+	var post := Slabs.new()
+	post.add(wood, Vector3(0.4, 0.04, 0.3), Vector3(0, 0.02, 0))
+	post.add(wood, Vector3(0.12, 0.9, 0.12), Vector3(0, 0.47, 0))
+	post.build(stand, "Post")
+	Mats.contact_shadow(stand, Vector2(0.4, 0.3), Vector3.ZERO, false, 0.4)
+	Mats.collider(stand, Vector3(0.4, 0.95, 0.3), Vector3(0, 0.47, 0), 1)
+	var panel := Node3D.new()
+	panel.position = Vector3(0, 1.02, 0.02)
+	panel.rotation.x = -0.75
+	stand.add_child(panel)
+	Mats.box(panel, Vector3(0.68, 0.5, 0.03), Vector3(0, -0.06, -0.016), wood)
+	Mats.box(panel, Vector3(0.64, 0.46, 0.004), Vector3(0, -0.06, 0.0), Mats.lit(Color(0.09, 0.1, 0.14), 0.6))
+	var head := Mats.label(panel, "SEARCH THIS STORE", 0.00055, Color(0.98, 0.85, 0.45), Vector3(0, 0.165, 0.003), 64)
+	head.font = Book.spine_font("edge_wrap")
+	Mats.box(panel, Vector3(0.5, 0.05, 0.004), Vector3(-0.06, 0.11, 0.003), Mats.lit(Color(0.92, 0.9, 0.84), 0.9))
+	_query_label = Mats.label(panel, "", 0.0005, Color(0.1, 0.1, 0.12), Vector3(-0.3, 0.11, 0.006), 48)
+	_query_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	_query_label.outline_size = 0
+	var clear := UIButton.make(panel, "Clear", Vector2(0.1, 0.05), Vector3(0.26, 0.11, 0.002), Color(0.35, 0.25, 0.25))
+	clear.pressed.connect(_reset_search)
+	var kb := VRKeyboard.new()
+	kb.scale = Vector3.ONE * 0.95
+	kb.position = Vector3(0, 0.055, 0.002)
+	panel.add_child(kb)
+	kb.typed.connect(func(t: String) -> void:
+		if query.length() < 60:
+			query += t
+			_show_query())
+	kb.backspace.connect(func() -> void:
+		query = query.left(maxi(0, query.length() - 1))
+		_show_query())
+	kb.enter.connect(func() -> void: search(query))
+	_show_query()
 
 
 ## The register: a counter on the right with a till and a sign.

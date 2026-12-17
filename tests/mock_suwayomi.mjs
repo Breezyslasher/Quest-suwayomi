@@ -46,8 +46,17 @@ function storeBook(src, n) {
   }
   return storeManga.get(id);
 }
-function storePage(src, type, page) {
-  const per = 20; const total = type === 'LATEST' ? 12 : 50;
+function storePage(src, type, page, query) {
+  const per = 20;
+  if (type === 'SEARCH') {
+    // Searches the store's bestsellers by title.
+    const q = String(query || '').toLowerCase();
+    const hits = [];
+    for (let n = 1; n <= 50; n++) if (storeBook(src, n).title.toLowerCase().includes(q)) hits.push(storeBook(src, n));
+    const start = (page - 1) * per;
+    return { hasNextPage: start + per < hits.length, mangas: hits.slice(start, start + per).map((m) => ({ ...m, inLibrary: m.inLibrary ?? true })) };
+  }
+  const total = type === 'LATEST' ? 12 : 50;
   const start = (page - 1) * per; const list = [];
   for (let n = start; n < Math.min(total, start + per); n++) list.push(n === 0 && src === '1001' && type === 'POPULAR' ? mangas[0] : storeBook(src, n + (type === 'LATEST' ? 100 : 1)));
   return { hasNextPage: start + per < total, mangas: list.map((m) => ({ ...m, inLibrary: m.inLibrary ?? true })) };
@@ -67,7 +76,7 @@ http.createServer(async (req, res) => {
     else if (q.query.includes('fetchSourceManga')) {
       const i = v.input || {};
       if (!sources.some((x) => x.id === String(i.source))) { res.writeHead(200); return res.end(JSON.stringify({ errors: [{ message: 'No source' }] })); }
-      data = { fetchSourceManga: storePage(String(i.source), i.type, i.page || 1) };
+      data = { fetchSourceManga: storePage(String(i.source), i.type, i.page || 1, i.query) };
     }
     else if (q.query.includes('fetchManga(')) {
       const m = anyManga(v.id);
