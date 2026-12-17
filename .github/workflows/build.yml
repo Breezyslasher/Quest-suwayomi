@@ -185,13 +185,24 @@ jobs:
           cp -r "$(dirname "$GDEXT")" addons/godotopenxrvendors
           echo "Installed OpenXR Vendors GDExtension:" && ls addons/godotopenxrvendors/*.gdextension
 
+      # The same signing key every build, so a new APK installs over the old
+      # one and keeps your settings (a new key forces an uninstall).
+      - name: Restore debug signing key
+        uses: actions/cache@v4
+        with:
+          path: ~/keystore/debug.keystore
+          key: quest-suwayomi-debug-keystore-v1
+
       - name: Configure Godot editor settings (SDK / JDK / keystore)
         run: |
           set -euo pipefail
-          KS="$HOME/debug.keystore"
-          keytool -keyalg RSA -genkeypair -alias androiddebugkey \
-            -keystore "$KS" -storepass android -keypass android \
-            -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          mkdir -p "$HOME/keystore"
+          KS="$HOME/keystore/debug.keystore"
+          if [ ! -f "$KS" ]; then
+            keytool -keyalg RSA -genkeypair -alias androiddebugkey \
+              -keystore "$KS" -storepass android -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US" -validity 9999 -deststoretype pkcs12
+          fi
           # Generate default editor settings, then patch the Android tool paths.
           godot --headless --path . --editor --quit >/dev/null 2>&1 || true
           ES="$HOME/.config/godot/editor_settings-${GODOT_MINOR}.tres"

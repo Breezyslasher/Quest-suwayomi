@@ -112,6 +112,12 @@ func _toggle_menu(_side: String) -> void:
 
 func _show_setup() -> void:
 	interaction.put_away_all()
+	# Right after launch the headset may not be tracking yet (your head reads
+	# as being on the floor): give it up to two seconds to find your height.
+	var waited := 0.0
+	while player.xr_active and player.head.position.y < 0.5 and waited < 2.0:
+		await get_tree().process_frame
+		waited += get_process_delta_time()
 	var head := player.head
 	var fwd := -head.global_basis.z
 	fwd.y = 0

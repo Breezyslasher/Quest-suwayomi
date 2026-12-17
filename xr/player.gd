@@ -149,9 +149,13 @@ func set_stick_locomotion(side: String, on: bool) -> void:
 
 func place_at(t: Transform3D) -> void:
 	if xr_active:
-		origin.global_transform = t
+		# The PlayerBody's teleport moves the play space along with the body,
+		# keeping the gap between them, so only one of the two may be moved
+		# (moving both put you twice as far away: inside the front wall).
 		if _body != null and _body.has_method("teleport"):
 			_body.call("teleport", t)
+		else:
+			origin.global_transform = t
 	else:
 		global_transform = Transform3D.IDENTITY
 		_desktop_cam.global_position = t.origin + Vector3(0, 1.6, 0)
