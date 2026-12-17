@@ -56,7 +56,7 @@ Carry a book to another category's bookcase and let go of it gently in front of 
 
 ## Bookstores
 
-Each source installed in your Suwayomi server is a bookstore. Press "Bookstores" on the wrist menu to open the store list, and pick one to go there. Adult (NSFW) stores are hidden until you press "Adult: shown" on that list.
+Each source installed in your Suwayomi server is a bookstore. Press "Bookstores" on the wrist menu to open the store list, and pick one to go there. Adult (NSFW) stores are hidden until you press "Adult: shown" on that list. Many sources come in a dozen languages or more: press "Languages" to see every language your stores use and tap the ones you don't read to hide them ("Hide all" then tapping your own is quickest). The choice is saved.
 
 Every store has the same layout, with its name over the back wall:
 

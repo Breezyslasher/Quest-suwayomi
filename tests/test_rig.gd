@@ -419,6 +419,31 @@ func _test_directory() -> void:
 	check(d._buttons[0].text == "After Dark (EN)" and d._buttons[1].visible, "shown when you ask")
 	d._buttons[1].press()
 	check(str(picked.src.get("id", "")) == "2", "pressing a store takes you there")
+	# Languages: hide the ones you don't read.
+	var saved_langs := Settings.hidden_langs.duplicate()
+	Settings.hidden_langs.clear()
+	d.sources = [
+		{"id": "2", "name": "Mock Books", "lang": "en", "nsfw": false},
+		{"id": "3", "name": "Mock Books", "lang": "pt-BR", "nsfw": false},
+		{"id": "4", "name": "Mock Books", "lang": "ja", "nsfw": false},
+		{"id": "5", "name": "Mangas", "lang": "pt-BR", "nsfw": false},
+	]
+	d.set_lang_mode(true)
+	check(d._buttons[0].text == "Portuguese, Brazil · 2" and d._buttons[0].toggled and d._buttons[2].visible and not d._buttons[3].visible,
+		"Languages page lists each language, most stores first")
+	d._buttons[0].press()
+	check(Settings.hidden_langs == ["pt-BR"] and not d._buttons[0].toggled and d._buttons[0].text.ends_with("hidden"), "tapping a language hides it")
+	d.set_lang_mode(false)
+	check(d.visible_sources().size() == 2 and d._buttons[0].text == "Mock Books (EN)" and not d._buttons[2].visible, "its stores leave the board")
+	check(d._status.text.contains("2 in other languages"), "the board says how many are hidden")
+	d.set_lang_mode(true)
+	d._hide_all.press()
+	check(d.visible_sources().is_empty() and Settings.hidden_langs.size() == 3, "hide all")
+	d._buttons[2].press()  # Japanese (the languages sort by name after count)
+	d._show_all.press()
+	check(Settings.hidden_langs.is_empty() and d.visible_sources().size() == 4, "show all")
+	check(StoreDirectory.lang_name("all") == "Multi-language" and StoreDirectory.lang_name("xx") == "XX", "language names")
+	Settings.hidden_langs = saved_langs
 	Settings.show_nsfw = saved
 	d.queue_free()
 

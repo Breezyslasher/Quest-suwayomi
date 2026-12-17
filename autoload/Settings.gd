@@ -37,6 +37,8 @@ var spine_style := "edge_wrap"
 # Bookstores
 ## Show sources marked adult (NSFW) in the travel hub.
 var show_nsfw := false
+## Source languages hidden from the Bookstores board (Suwayomi codes: "en", "pt-BR", "all"...).
+var hidden_langs: Array = []
 
 
 func _ready() -> void:
@@ -95,6 +97,8 @@ func load_settings() -> void:
 	volume_covers = bool(cfg.get_value("covers", "volume_covers", true))
 	spine_style = str(cfg.get_value("covers", "spine_style", "edge_wrap"))
 	show_nsfw = bool(cfg.get_value("stores", "show_nsfw", false))
+	var hl: Variant = cfg.get_value("stores", "hidden_langs", [])
+	hidden_langs = (hl as Array).duplicate() if hl is Array else []
 	if spine_style not in SPINE_STYLES:
 		spine_style = "edge_wrap"
 
@@ -113,6 +117,7 @@ func save_settings() -> void:
 	cfg.set_value("covers", "volume_covers", volume_covers)
 	cfg.set_value("covers", "spine_style", spine_style)
 	cfg.set_value("stores", "show_nsfw", show_nsfw)
+	cfg.set_value("stores", "hidden_langs", hidden_langs)
 	cfg.save(PATH)
 	changed.emit()
 

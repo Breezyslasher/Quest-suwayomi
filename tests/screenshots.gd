@@ -90,6 +90,26 @@ func _ready() -> void:
 	main._show_directory()
 	await _wait(1.0)
 	await _shot("8_directory")
+	# The Languages page, with a few more languages than the mock server has.
+	var dir: StoreDirectory = main.directory
+	var real_sources := dir.sources
+	dir.sources = real_sources + [
+		{"id": "9001", "name": "Mock Books (JA)", "lang": "ja", "nsfw": false},
+		{"id": "9002", "name": "Mock Books (PT-BR)", "lang": "pt-BR", "nsfw": false},
+		{"id": "9003", "name": "Mangas Mock", "lang": "pt-BR", "nsfw": false},
+		{"id": "9004", "name": "Mock Books (ZH)", "lang": "zh-Hans", "nsfw": false},
+		{"id": "9005", "name": "Mock Comics", "lang": "all", "nsfw": false},
+	]
+	Settings.hidden_langs = ["ja", "zh-Hans"]
+	dir.set_lang_mode(true)
+	await _frames(5)
+	await _shot("8b_languages")
+	dir.set_lang_mode(false)
+	await _frames(5)
+	await _shot("8c_directory_filtered")
+	Settings.hidden_langs = []
+	dir.sources = real_sources
+	dir._show_page()
 	var src: Dictionary = main.directory.visible_sources().filter(func(x: Dictionary) -> bool: return str(x.id) == "1001")[0]
 	main.visit_store(src)
 	await _wait(3.0)
