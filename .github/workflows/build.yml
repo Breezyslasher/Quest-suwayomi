@@ -113,6 +113,9 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        with:
+          # The default also asks for the retired "tools" package, which now fails.
+          packages: platform-tools
 
       - name: Install Android packages (SDK 34, build-tools 34, NDK)
         run: |
