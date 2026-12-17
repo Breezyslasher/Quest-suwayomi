@@ -5,11 +5,17 @@ extends Node
 ## Covers stay in memory (they are small and every shelf shows them); pages
 ## are kept in a short least-recently-used list so the headset only holds the
 ## spread being read plus a few pages either side.
+##
+## On disk, covers have their own folder that is never cleared (a cover is
+## downloaded once); pages go in a cache that drops the oldest past a limit.
 
 const COVER_MAX := 384
 const PAGE_MAX := 2048
 const PAGE_MEMORY_LIMIT := 20
+## Pages (cleared oldest first past DISK_LIMIT_BYTES).
 const DISK_DIR := "user://cache"
+## Covers (kept). Back covers live in a folder inside it (BackCover.DIR).
+const COVER_DIR := "user://covers"
 const DISK_LIMIT_BYTES := 500 * 1024 * 1024
 
 ## path -> {"texture": ImageTexture, "colors": Dictionary}
@@ -22,6 +28,7 @@ var _tick := 0
 
 func _ready() -> void:
 	DirAccess.make_dir_recursive_absolute(DISK_DIR)
+	DirAccess.make_dir_recursive_absolute(COVER_DIR)
 	_prune_disk.call_deferred()
 
 
@@ -36,7 +43,7 @@ func cover(path: String) -> Dictionary:
 	if _covers.has(path):
 		return _covers[path]
 	_pending[path] = true
-	var bytes := await _bytes(Api.absolute(path))
+	var bytes := await _bytes(Api.absolute(path), COVER_DIR)
 	var result := {"texture": null, "colors": default_colors()}
 	if not bytes.is_empty():
 		var decoded := await _decode_async(bytes, COVER_MAX, true)
@@ -52,7 +59,7 @@ func cover(path: String) -> Dictionary:
 func cover_image(path: String) -> Image:
 	if path.is_empty():
 		return null
-	var bytes := await _bytes(Api.absolute(path))
+	var bytes := await _bytes(Api.absolute(path), COVER_DIR)
 	if bytes.is_empty():
 		return null
 	var decoded := await _decode_async(bytes, 512, false)
@@ -118,8 +125,13 @@ func _wait_pending(key: String) -> void:
 
 
 ## Bytes for a URL: the disk copy when there is one, else the network.
-func _bytes(url: String) -> PackedByteArray:
-	var file_path := "%s/%s.bin" % [DISK_DIR, url.md5_text()]
+## Saved in `dir` (the page cache unless it's a cover).
+func _bytes(url: String, dir: String = DISK_DIR) -> PackedByteArray:
+	var name := "%s.bin" % url.md5_text()
+	var file_path := "%s/%s" % [dir, name]
+	if dir != DISK_DIR and not FileAccess.file_exists(file_path) and FileAccess.file_exists("%s/%s" % [DISK_DIR, name]):
+		# Saved before covers had their own folder: move it over.
+		DirAccess.rename_absolute("%s/%s" % [DISK_DIR, name], file_path)
 	if FileAccess.file_exists(file_path):
 		var cached := FileAccess.get_file_as_bytes(file_path)
 		if not cached.is_empty():

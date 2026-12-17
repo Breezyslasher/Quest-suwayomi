@@ -6,11 +6,15 @@ extends RefCounted
 ## decorative barcode at the foot.
 ##
 ## Rendered once per book in a throwaway 2D SubViewport, kept as a texture
-## and cached to disk (user://backs), so each back is only ever built once.
+## and cached to disk as WebP (quality 90: about 40 KB a back, no visible
+## loss), next to the front covers, so each back is only ever built once.
 
 ## Bump when the design changes, so cached backs are rebuilt.
 const VERSION := 1
-const DIR := "user://backs"
+const DIR := "user://covers/backs"
+## Where backs were kept as PNG before; moved over as WebP when next needed.
+const OLD_DIR := "user://backs"
+const WEBP_QUALITY := 0.9
 ## Pixel size: 512 wide, the book's shape (0.128 x 0.182).
 const PX_W := 512
 const PX_H := 728
@@ -30,7 +34,16 @@ static var _fonts := {}
 static func texture_for(host: Node, manga: Dictionary, cover_url: String) -> Texture2D:
 	if DisplayServer.get_name() == "headless":
 		return null  # nothing renders without a display (tests, exports)
-	var path := "%s/%d_%s_v%d.png" % [DIR, int(manga.get("id", 0)), (cover_url + str(manga.get("title", ""))).md5_text().left(12), VERSION]
+	var name := "%d_%s_v%d" % [int(manga.get("id", 0)), (cover_url + str(manga.get("title", ""))).md5_text().left(12), VERSION]
+	var path := "%s/%s.webp" % [DIR, name]
+	var old := "%s/%s.png" % [OLD_DIR, name]
+	if not FileAccess.file_exists(path) and FileAccess.file_exists(old):
+		DirAccess.make_dir_recursive_absolute(DIR)
+		await _run(host, func() -> Variant:
+			var png := Image.load_from_file(old)
+			if png != null and not png.is_empty() and png.save_webp(path, true, WEBP_QUALITY) == OK:
+				DirAccess.remove_absolute(old)
+			return null)
 	if FileAccess.file_exists(path):
 		var cached: Variant = await _run(host, func() -> Variant:
 			var img := Image.load_from_file(path)
@@ -55,7 +68,7 @@ static func texture_for(host: Node, manga: Dictionary, cover_url: String) -> Tex
 		return null
 	DirAccess.make_dir_recursive_absolute(DIR)
 	var to_save := img.duplicate() as Image
-	await _run(host, func() -> Variant: return to_save.save_png(path))
+	await _run(host, func() -> Variant: return to_save.save_webp(path, true, WEBP_QUALITY))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 
