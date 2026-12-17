@@ -583,6 +583,18 @@ func _test_treehouse(home: HomeRoom, n: int) -> void:
 	check(l != null and l.get_node_or_null("Climbable") is XRToolsClimbable, "treehouse: a ladder you can grab in VR")
 	await get_tree().physics_frame
 	await get_tree().physics_frame
+	# The railing round the hatch is a handhold: a hand on it finds it.
+	var grip: Node3D = home.find_child("RailingGrip", true, false)
+	check(grip is XRToolsClimbable and grip.get_child_count() == 6, "treehouse: the hatch railing can be grabbed in VR")
+	var hq := PhysicsShapeQueryParameters3D.new()
+	var ball := SphereShape3D.new()
+	ball.radius = 0.08
+	hq.shape = ball
+	hq.collision_mask = Ladder.GRAB_LAYER
+	var hatch := home._hatch()
+	hq.transform = Transform3D(Basis.IDENTITY, Vector3(hatch.get_center().x, HomeRoom.UPPER_Y + 0.98, hatch.position.y))
+	var found := home.get_world_3d().direct_space_state.intersect_shape(hq)
+	check(found.any(func(r: Dictionary) -> bool: return r.collider == grip), "treehouse: a hand on the railing's top rail grips it")
 	# Desktop: walk up to the ladder and climb it with W.
 	var p := Player.new()
 	add_child(p)

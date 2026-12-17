@@ -653,11 +653,17 @@ func _build_upstairs() -> void:
 	var x1 := hatch.end.x
 	var z0 := hatch.position.y
 	var z1 := hatch.end.y
+	# Its rails and posts are handholds too: grab them from the ladder to
+	# pull yourself up onto the landing.
+	var holds := Ladder.climbable("RailingGrip")
 	for z: float in [z0, z1]:
 		slabs.add(rail, Vector3(0.07, 1.0, 0.07), Vector3(x1, u + 0.5, z))
+		Ladder.grab_shape(holds, Vector3(0.1, 1.0, 0.1), Vector3(x1, u + 0.5, z))
 		for y: float in [0.5, 0.98]:
 			slabs.add(rail, Vector3(x1 + h, 0.06, 0.05), Vector3((x1 - h) / 2.0, u + y, z))
+			Ladder.grab_shape(holds, Vector3(x1 + h, 0.09, 0.09), Vector3((x1 - h) / 2.0, u + y, z))
 		Mats.collider(_static, Vector3(x1 + h, 1.1, 0.1), Vector3((x1 - h) / 2.0, u + 0.55, z), 1)
+	_static.add_child(holds)
 	# The balcony outside the landing's door.
 	var bal := Rect2(-q - 1.0, h, 2.0, 1.2)
 	var deck_boards := Mats.pbr("weathered_planks", 1.5, Color(0.9, 0.85, 0.8))

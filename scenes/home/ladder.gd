@@ -25,26 +25,33 @@ func _ready() -> void:
 	var wood := Mats.pbr("wooden_planks", 1.5, Color(0.8, 0.7, 0.6))
 	var s := Slabs.new()
 	var length := top + rail_above
-	var grab: Node3D = load("res://addons/godot-xr-tools/objects/climbable.tscn").instantiate()
-	grab.name = "Climbable"
-	var body := grab as StaticBody3D
-	body.collision_layer = GRAB_LAYER
-	for c in grab.get_children():
-		c.queue_free()
+	var grab := Ladder.climbable("Climbable")
 	for side: float in [-1.0, 1.0]:
 		var at := Vector3(side * width / 2.0, length / 2.0, 0.14)
 		s.add(wood, Vector3(0.07, length, 0.07), at)
-		_grab_shape(grab, Vector3(0.09, length, 0.09), at)
+		Ladder.grab_shape(grab, Vector3(0.09, length, 0.09), at)
 	var y := 0.3
 	while y < length - 0.05:
 		s.add(wood, Vector3(width, 0.045, 0.05), Vector3(0, y, 0.14))
-		_grab_shape(grab, Vector3(width, 0.06, 0.07), Vector3(0, y, 0.14))
+		Ladder.grab_shape(grab, Vector3(width, 0.06, 0.07), Vector3(0, y, 0.14))
 		y += 0.3
 	s.build(self, "Ladder")
 	add_child(grab)
 
 
-func _grab_shape(body: Node3D, size: Vector3, pos: Vector3) -> void:
+## Something VR hands can grip and climb by (XR Tools): add its handholds
+## with grab_shape, then add it to the scene.
+static func climbable(node_name: String) -> Node3D:
+	var grab: Node3D = load("res://addons/godot-xr-tools/objects/climbable.tscn").instantiate()
+	grab.name = node_name
+	(grab as StaticBody3D).collision_layer = GRAB_LAYER
+	for c in grab.get_children():
+		grab.remove_child(c)
+		c.free()
+	return grab
+
+
+static func grab_shape(body: Node3D, size: Vector3, pos: Vector3) -> void:
 	var shape := CollisionShape3D.new()
 	var box := BoxShape3D.new()
 	box.size = size
@@ -57,7 +64,7 @@ func _grab_shape(body: Node3D, size: Vector3, pos: Vector3) -> void:
 ## below up through the hatch above?
 func holds(feet: Vector3) -> bool:
 	var p := to_local(feet)
-	return absf(p.x) < width / 2.0 + 0.2 and p.z > -0.1 and p.z < 0.95 and p.y > -0.3 and p.y < top + 0.5
+	return absf(p.x) < width / 2.0 + 0.3 and p.z > -0.1 and p.z < 0.95 and p.y > -0.3 and p.y < top + 0.5
 
 
 ## Is `dir` (world) pointing at the ladder, i.e. towards the wall?
