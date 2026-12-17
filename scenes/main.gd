@@ -104,6 +104,7 @@ func _build_wrist_menu() -> void:
 		wrist.visible = false
 		_show_setup())
 	wrist.reload_pressed.connect(func() -> void: Library.refresh())
+	wrist.tidy_pressed.connect(func() -> void: interaction.tidy_up())
 
 
 func _toggle_menu(_side: String) -> void:

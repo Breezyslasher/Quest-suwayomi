@@ -67,13 +67,31 @@ static func glow(color: Color, energy: float = 2.0) -> StandardMaterial3D:
 ## A box as a mesh instance, positioned by its centre.
 static func box(parent: Node3D, size: Vector3, pos: Vector3, material: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var mesh := BoxMesh.new()
-	mesh.size = size
-	mi.mesh = mesh
+	mi.mesh = box_mesh(size)
 	mi.material_override = material
 	mi.position = pos
 	parent.add_child(mi)
 	return mi
+
+
+## One shared mesh per size: hundreds of books reuse a handful of meshes
+## instead of each uploading its own.
+static func box_mesh(size: Vector3) -> BoxMesh:
+	var key := "box:%.4f:%.4f:%.4f" % [size.x, size.y, size.z]
+	if not _cache.has(key):
+		var mesh := BoxMesh.new()
+		mesh.size = size
+		_cache[key] = mesh
+	return _cache[key]
+
+
+static func quad_mesh(size: Vector2) -> QuadMesh:
+	var key := "quad:%.4f:%.4f" % [size.x, size.y]
+	if not _cache.has(key):
+		var mesh := QuadMesh.new()
+		mesh.size = size
+		_cache[key] = mesh
+	return _cache[key]
 
 
 ## A static collision box on the given physics layer.

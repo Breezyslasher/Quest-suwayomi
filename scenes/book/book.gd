@@ -7,9 +7,13 @@ extends Node3D
 ## Local frame (closed): +Z = front cover, +X = spine (manga bind on the
 ## right), +Y = up. On a shelf the spine faces the room.
 
-enum State { SHELVED, HELD, FLOATING, RETURNING }
+enum State { SHELVED, HELD, FLOATING, RETURNING, DROPPED }
 
 const BOOK_LAYER := 2
+## Paper and board, kg per cubic metre: a slim volume weighs about 300 g.
+const DENSITY := 600.0
+## Let go of a book this close to its slot and it slides back in.
+const SHELVE_DISTANCE := 0.22
 const WIDTH := 0.128
 const HEIGHT := 0.182
 const SPINE_SHADER := preload("res://shaders/spine.gdshader")
@@ -60,6 +64,18 @@ var _hover_amount := 0.0
 var _move: Tween
 var _scale := 1.0
 var _open_body: StaticBody3D
+## Which of the cover sides show on the shelf (a book at the end of a row
+## shows one; books in the middle show only their spine).
+var _ends := {"front": true, "back": true}
+var _front_parts: Array[Node3D] = []
+var _back_parts: Array[Node3D] = []
+var _full_detail := true
+## A dropped book is a real physics body; the book follows it.
+var _rigid: RigidBody3D
+var _prev_hand := Transform3D()
+var _has_prev_hand := false
+var _hand_velocity := Vector3.ZERO
+var _hand_spin := Vector3.ZERO
 
 
 static func thickness_for(chapter_count: int) -> float:
@@ -67,8 +83,10 @@ static func thickness_for(chapter_count: int) -> float:
 	return clampf(0.022 + chapter_count * 0.0008, 0.024, 0.065)
 
 
-func setup(m: Dictionary, shelf_transform: Transform3D) -> void:
+func setup(m: Dictionary, shelf_transform: Transform3D, ends: Dictionary = {}) -> void:
 	manga = m
+	if not ends.is_empty():
+		_ends = ends
 	thickness = thickness_for(int(m.get("chapter_count", 0)))
 	home = shelf_transform
 	name = "Book_%d" % int(m.id)
@@ -92,15 +110,17 @@ func _ready() -> void:
 	_back_mat = StandardMaterial3D.new()
 	_back_mat.albedo_color = _colors.back
 	_back_mat.roughness = 0.55
-	# Covers are thin boards so the book reads as solid from every side.
-	Mats.box(_closed, Vector3(WIDTH, HEIGHT, 0.0015), Vector3(0, 0, t / 2.0 - 0.00075), _spine_mat)
-	Mats.box(_closed, Vector3(WIDTH, HEIGHT, 0.0015), Vector3(0, 0, -t / 2.0 + 0.00075), _spine_mat)
-	Mats.box(_closed, Vector3(0.0015, HEIGHT, t), Vector3(WIDTH / 2.0 - 0.00075, 0, 0), _spine_mat)
+	# Covers are thin boards so the book reads as solid from every side. (The
+	# spine face covers the spine side, so it needs no board of its own.)
+	_front_parts.append(Mats.box(_closed, Vector3(WIDTH, HEIGHT, 0.0015), Vector3(0, 0, t / 2.0 - 0.00075), _spine_mat))
+	_back_parts.append(Mats.box(_closed, Vector3(WIDTH, HEIGHT, 0.0015), Vector3(0, 0, -t / 2.0 + 0.00075), _spine_mat))
 	var front := _quad(_closed, Vector2(WIDTH, HEIGHT), Vector3(0, 0, t / 2.0 + 0.0002), _cover_mat)
 	front.name = "Cover"
+	_front_parts.append(front)
 	var back := _quad(_closed, Vector2(WIDTH, HEIGHT), Vector3(0, 0, -t / 2.0 - 0.0002), _back_mat)
 	back.rotation.y = PI
 	back.name = "Back"
+	_back_parts.append(back)
 	_spine_face_mat = ShaderMaterial.new()
 	_spine_face_mat.shader = SPINE_SHADER
 	_spine_face_mat.set_shader_parameter("spine_ratio", t / WIDTH)
@@ -120,13 +140,28 @@ func _ready() -> void:
 	_body = Mats.collider(_closed, Vector3(WIDTH, HEIGHT, t), Vector3.ZERO, BOOK_LAYER)
 	_body.set_meta("book", self)
 
-	_open = OpenBook.new()
-	_open.name = "Open"
-	add_child(_open)
-	_open.build(WIDTH, HEIGHT, _colors.spine)
-	_open.chapter_read.connect(_on_chapter_read)
+	# The reader (OpenBook) is only built when the book is first opened.
+	_set_full_detail(false)
 	_apply_colors()
 	_load_cover()
+
+
+## On the shelf a book's covers are pressed against its neighbours, so only
+## the spine (and the outside cover at a row end) is drawn: a third of the
+## draw calls. Off the shelf every side shows.
+func _set_full_detail(on: bool) -> void:
+	if on == _full_detail:
+		return
+	_full_detail = on
+	for n in _front_parts:
+		n.visible = on or bool(_ends.get("front", true))
+	for n in _back_parts:
+		n.visible = on or bool(_ends.get("back", true))
+
+
+## Weight in kg, from the book's size.
+func mass() -> float:
+	return WIDTH * HEIGHT * thickness * DENSITY
 
 
 func _spine_text(spine: Node3D) -> Label3D:
@@ -158,9 +193,7 @@ static func spine_font(style: String) -> Font:
 
 func _quad(parent: Node3D, size: Vector2, pos: Vector3, mat: Material) -> MeshInstance3D:
 	var mi := MeshInstance3D.new()
-	var q := QuadMesh.new()
-	q.size = size
-	mi.mesh = q
+	mi.mesh = Mats.quad_mesh(size)
 	mi.material_override = mat
 	mi.position = pos
 	parent.add_child(mi)
@@ -367,24 +400,61 @@ func _build_back() -> void:
 	by.width = (WIDTH * 0.86) / 0.00014
 	by.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	by.vertical_alignment = VERTICAL_ALIGNMENT_TOP
-	var desc_text := str(manga.get("description", ""))
-	if desc_text.is_empty():
-		desc_text = "No description."
-	if desc_text.length() > 520:
-		desc_text = desc_text.left(520).strip_edges() + "…"
-	var desc := Mats.label(back, desc_text, 0.000125, text_color, Vector3(0, HEIGHT / 2.0 - 0.07, 0), 40)
-	desc.width = (WIDTH * 0.86) / 0.000125
+	_fit_description(back, clean_description(str(manga.get("description", ""))), text_color)
+	var chapters := Mats.label(back, "%d chapters  ·  %d unread" % [int(manga.get("chapter_count", 0)), int(manga.get("unread", 0))], 0.00014, text_color.darkened(0.2), Vector3(0, -HEIGHT / 2.0 + 0.012, 0), 40)
+	chapters.name = "Counts"
+
+
+## The blurb, fitted between the byline and the chapter count: as large as
+## it can be, shrinking for long blurbs, and cut short only as a last resort.
+func _fit_description(back: Node3D, text: String, color: Color) -> void:
+	if text.is_empty():
+		text = "No description."
+	var fs := 40
+	var font := ThemeDB.fallback_font
+	var top := HEIGHT / 2.0 - 0.07
+	var room := top - (-HEIGHT / 2.0 + 0.022)  # down to just above the counts
+	var w := WIDTH * 0.86
+	var px := 0.000125
+	while px > 0.00008 and font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, w / px, fs).y * px > room:
+		px *= 0.94
+	while text.length() > 40 and font.get_multiline_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, w / px, fs).y * px > room:
+		text = text.left(int(text.length() * 0.9)).strip_edges() + "…"
+	# Label3D puts the left edge of left-aligned text at its origin, so start
+	# at the left margin, not the middle.
+	var desc := Mats.label(back, text, px, color, Vector3(-w / 2.0, top, 0), fs)
+	desc.name = "Description"
+	desc.width = w / px
 	desc.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	desc.vertical_alignment = VERTICAL_ALIGNMENT_TOP
 	desc.horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var chapters := Mats.label(back, "%d chapters  ·  %d unread" % [int(manga.get("chapter_count", 0)), int(manga.get("unread", 0))], 0.00014, text_color.darkened(0.2), Vector3(0, -HEIGHT / 2.0 + 0.012, 0), 40)
-	chapters.name = "Counts"
+
+
+## Descriptions copied from sources often carry markdown, link lists and
+## credits after a "---". Keep the story blurb as plain text.
+static func clean_description(raw: String) -> String:
+	var text := raw.replace("\r", "")
+	for cut in ["\n---", "\n___", "\n***", "**Links", "Links:"]:
+		var i := text.find(cut)
+		if i > 0:
+			text = text.left(i)
+	var re := RegEx.create_from_string("\\[([^\\]]*)\\]\\([^)]*\\)")
+	text = re.sub(text, "$1", true)
+	re = RegEx.create_from_string("https?://\\S+")
+	text = re.sub(text, "", true)
+	for mark in ["**", "__", "##", "#"]:
+		text = text.replace(mark, "")
+	re = RegEx.create_from_string("\\n\\s*\\n+")
+	text = re.sub(text, "\n", true)
+	return text.strip_edges()
 
 
 # ---------------------------------------------------------------- interaction
 
 func set_hovered(on: bool) -> void:
 	_hover = on
+	if on:
+		_set_full_detail(true)
 
 
 func grab(hand: Node3D, head_node: Node3D) -> void:
@@ -392,8 +462,13 @@ func grab(hand: Node3D, head_node: Node3D) -> void:
 	head = head_node
 	state = State.HELD
 	_hover = false
+	_has_prev_hand = false
+	_hand_velocity = Vector3.ZERO
+	_hand_spin = Vector3.ZERO
 	if _move != null:
 		_move.kill()
+	_end_physics()
+	_set_full_detail(true)
 	_build_back()
 	_body.collision_layer = 0 if is_open else BOOK_LAYER
 
@@ -402,6 +477,12 @@ func open() -> void:
 	if is_open:
 		return
 	is_open = true
+	if _open == null:
+		_open = OpenBook.new()
+		_open.name = "Open"
+		add_child(_open)
+		_open.build(WIDTH, HEIGHT, _colors.spine)
+		_open.chapter_read.connect(_on_chapter_read)
 	_closed.visible = false
 	_body.collision_layer = 0
 	_scale = Settings.reading_scale
@@ -433,6 +514,8 @@ func _ensure_open_collider() -> void:
 ## This book's collision bodies (a hand's pointer ignores the book it holds).
 func collider_rids() -> Array[RID]:
 	var out: Array[RID] = [_body.get_rid()]
+	if _rigid != null and is_instance_valid(_rigid):
+		out.append(_rigid.get_rid())
 	if _open_body != null:
 		out.append(_open_body.get_rid())
 	return out
@@ -473,16 +556,63 @@ func float_here() -> void:
 	Settings.save_settings()
 
 
+## Let go of a closed book: it falls, tumbles and stays where it lands,
+## carried on by the hand's swing. Near its own slot it goes back on the
+## shelf instead.
+func drop() -> void:
+	holder = null
+	if global_position.distance_to(home.origin) < SHELVE_DISTANCE:
+		return_to_shelf()
+		return
+	state = State.DROPPED
+	_rigid = RigidBody3D.new()
+	_rigid.name = name + "_Physics"
+	_rigid.mass = mass()
+	_rigid.collision_layer = BOOK_LAYER
+	_rigid.collision_mask = 1 | BOOK_LAYER
+	_rigid.continuous_cd = true
+	_rigid.set_meta("book", self)
+	var pm := PhysicsMaterial.new()
+	pm.friction = 0.8
+	pm.bounce = 0.05
+	_rigid.physics_material_override = pm
+	var shape := CollisionShape3D.new()
+	var box := BoxShape3D.new()
+	box.size = Vector3(WIDTH, HEIGHT, thickness)
+	shape.shape = box
+	_rigid.add_child(shape)
+	get_parent().add_child(_rigid)
+	_rigid.global_transform = global_transform
+	_rigid.linear_velocity = _hand_velocity.limit_length(8.0)
+	_rigid.angular_velocity = _hand_spin.limit_length(20.0)
+	_body.collision_layer = 0
+	add_to_group("loose_books")
+
+
+func _end_physics() -> void:
+	if _rigid != null and is_instance_valid(_rigid):
+		_rigid.queue_free()
+	_rigid = null
+	if is_in_group("loose_books"):
+		remove_from_group("loose_books")
+	if not is_open:
+		_body.collision_layer = BOOK_LAYER
+
+
 ## Back to its spot on the shelf, closing first.
 func return_to_shelf() -> void:
 	close()
+	_end_physics()
 	holder = null
 	state = State.RETURNING
 	if _move != null:
 		_move.kill()
 	_move = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
 	_move.tween_property(self, "global_transform", home, 0.45)
-	_move.tween_callback(func() -> void: state = State.SHELVED)
+	_move.tween_callback(func() -> void:
+		state = State.SHELVED
+		if not _hover:
+			_set_full_detail(false))
 
 
 func _process(delta: float) -> void:
@@ -493,11 +623,49 @@ func _process(delta: float) -> void:
 				_hover_amount = move_toward(_hover_amount, target, delta * 6.0)
 				# Slide out towards the room (the spine side), like a finger tipping it.
 				global_transform = home.translated_local(Vector3(_hover_amount * 0.035, 0, 0))
+				if _hover_amount == 0.0 and not _hover:
+					_set_full_detail(false)
 		State.HELD:
 			if holder == null or not is_instance_valid(holder):
 				return
+			_track_hand(delta)
 			var target := _held_transform()
-			global_transform = global_transform.interpolate_with(target, clampf(delta * 16.0, 0.0, 1.0))
+			# Heavier books trail the hand a little more.
+			var follow := 16.0 if is_open else lerpf(24.0, 12.0, clampf((mass() - 0.2) / 0.6, 0.0, 1.0))
+			global_transform = global_transform.interpolate_with(target, clampf(delta * follow, 0.0, 1.0))
+		State.DROPPED:
+			if _rigid == null or not is_instance_valid(_rigid):
+				return
+			if not _rigid.sleeping:
+				global_transform = _rigid.global_transform
+			if _rigid.global_position.y < -3.0:
+				return_to_shelf()  # fell out of the world
+
+
+## How a closed book sits in a hand (OpenXR grip pose): the spine runs
+## through the fist and the book sticks out past the thumb and fingers,
+## cover up. The grip's +X points out of the left palm and into the right.
+static func palm_hold(left: bool) -> Transform3D:
+	var bx := Vector3(-1, 0, 0) if left else Vector3(1, 0, 0)  # spine side
+	var bz := Vector3(0, 1, 0)  # cover faces the back of the hand
+	var by := bz.cross(bx)
+	# Spine 1.2 cm inside the fist; the rest of the book out of the palm.
+	return Transform3D(Basis(bx, by, bz), -bx * (WIDTH / 2.0 - 0.012))
+
+
+## The hand's speed and spin, smoothed, so a dropped book carries on moving.
+func _track_hand(delta: float) -> void:
+	var hand := holder.global_transform
+	if _has_prev_hand and delta > 0.0:
+		var v := (hand.origin - _prev_hand.origin) / delta
+		_hand_velocity = _hand_velocity.lerp(v, 0.5)
+		var q := (hand.basis.orthonormalized() * _prev_hand.basis.orthonormalized().inverse()).get_rotation_quaternion()
+		var w := Vector3.ZERO
+		if q.get_angle() > 0.0001:
+			w = q.get_axis() * q.get_angle() / delta
+		_hand_spin = _hand_spin.lerp(w, 0.5)
+	_prev_hand = hand
+	_has_prev_hand = true
 
 
 ## Closed: stands in front of the hand, cover towards you, so turning your
@@ -505,6 +673,8 @@ func _process(delta: float) -> void:
 func _held_transform() -> Transform3D:
 	var hand := holder.global_transform
 	if not is_open:
+		if holder is XRController3D:
+			return hand * palm_hold(str((holder as XRController3D).tracker).begins_with("left"))
 		return hand * Transform3D(Basis.IDENTITY, Vector3(0, 0.06, -0.1))
 	if head is Camera3D and not head is XRCamera3D:
 		# Desktop: centred in view, far enough away for the whole spread to fit.

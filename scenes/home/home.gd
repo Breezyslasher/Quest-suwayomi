@@ -23,6 +23,8 @@ var _generation := 0
 ## Books added per frame: enough to fill shelves quickly, few enough that
 ## the headset never stalls.
 const BOOKS_PER_FRAME := 12
+## ...and no more than this much of a frame (a Quest frame is 13.9 ms).
+const FRAME_BUDGET_USEC := 4000
 
 
 func _ready() -> void:
@@ -243,15 +245,19 @@ func _fill_shelves() -> void:
 		queue.append_array(bc.slots())
 	Diag.log("room %.1f m, %d bookcases, placing %d books" % [size, cases.size(), queue.size()])
 	var made := 0
+	var frame_start := Time.get_ticks_usec()
 	for slot in queue:
 		if gen != _generation:
 			return  # the room was rebuilt meanwhile
 		var book := Book.new()
-		book.setup(slot[0], slot[1])
+		book.setup(slot[0], slot[1], slot[2])
 		books_root.add_child(book)
 		made += 1
-		if made % BOOKS_PER_FRAME == 0:
+		# A few books per frame, within a slice of the frame's time, so the
+		# headset keeps its frame rate while the shelves fill.
+		if made % BOOKS_PER_FRAME == 0 or Time.get_ticks_usec() - frame_start > FRAME_BUDGET_USEC:
 			await get_tree().process_frame
+			frame_start = Time.get_ticks_usec()
 	if not queue.is_empty():
 		Diag.log("all %d books on the shelves" % made)
 

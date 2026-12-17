@@ -70,11 +70,11 @@ jobs:
           set -euo pipefail
           node tests/mock_suwayomi.mjs 4599 &
           sleep 1
-          godot --headless --path . res://tests/test_api.tscn 2>&1 | tee test.log
+          timeout 300 godot --headless --path . res://tests/test_api.tscn 2>&1 | tee test.log
           grep -q "^0 failure" test.log
 
       - name: VR rig test
-        run: godot --headless --path . res://tests/test_rig.tscn
+        run: timeout 300 godot --headless --path . res://tests/test_rig.tscn
 
       - name: Export Linux
         run: |

@@ -15,6 +15,8 @@ signal menu_pressed(side: String)
 
 const POINT_MASK := 2 | 4  # books + UI
 const RAY_LENGTH := 6.0
+## How close a book must be to the palm for the hand itself to grab it.
+const REACH := 0.08
 
 var player: Player
 ## The one open book, held or floating.
@@ -77,11 +79,18 @@ func _update_hand(h: HandInput, delta: float) -> void:
 	# What is this hand pointing at? (Ignores the book it holds.)
 	var hit := _ray(h, held)
 	var target: Object = hit.get("target")
-	_set_hover(st, target)
+	# A book right at your palm wins over the one you point at: reach out,
+	# touch it and squeeze.
+	var near: Book = _book_in_reach(h) if held == null else null
+	if near != null and st.hover != near:
+		h.pulse(0.12, 0.015)  # a light tap as the hand touches a book
+	_set_hover(st, near if near != null else target)
 	_draw_ray(h, st, hit)
 
 	if held == null:
-		if h.pressed("grip") and target is Book:
+		if h.pressed("grip") and near != null:
+			_take(h, near)
+		elif h.pressed("grip") and target is Book:
 			_take(h, target as Book)
 		elif h.pressed("trigger"):
 			if target is UIButton:
@@ -145,7 +154,8 @@ func _take(h: HandInput, book: Book) -> void:
 			_state[side].held = null
 	book.grab(h.hold, player.head)
 	_state[h.side].held = book
-	h.pulse(0.35, 0.05)
+	# A heavier book gives a stronger bump as you take it.
+	h.pulse(clampf(0.2 + book.mass() * 0.6, 0.2, 0.75), 0.05)
 	if book.is_open:
 		player.set_stick_locomotion(h.side, false)
 
@@ -167,10 +177,34 @@ func _let_go(h: HandInput, book: Book) -> void:
 	_state[h.side].held = null
 	player.set_stick_locomotion(h.side, true)
 	if book.is_open:
-		book.float_here()
+		book.float_here()  # an open book stays in the air, for reading
 	else:
-		book.return_to_shelf()
+		book.drop()  # a closed one falls, and stays where it lands
 	h.pulse(0.15, 0.03)
+
+
+## The book touching this hand's palm, if any (headset only).
+func _book_in_reach(h: HandInput) -> Book:
+	if h.desktop or h.hold == null:
+		return null
+	var q := PhysicsShapeQueryParameters3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = REACH
+	q.shape = sphere
+	q.transform = Transform3D(Basis.IDENTITY, h.hold.global_position)
+	q.collision_mask = Book.BOOK_LAYER
+	var best: Book = null
+	var best_d := INF
+	for r in get_world_3d().direct_space_state.intersect_shape(q, 8):
+		var col: Object = r.collider
+		if col == null or not col.has_meta("book"):
+			continue
+		var b: Book = col.get_meta("book")
+		var d := b.global_position.distance_to(h.hold.global_position)
+		if d < best_d:
+			best_d = d
+			best = b
+	return best
 
 
 func _ray(h: HandInput, ignore: Book) -> Dictionary:
@@ -237,3 +271,10 @@ func put_away_all() -> void:
 	if open_book != null and is_instance_valid(open_book) and open_book.state != Book.State.SHELVED:
 		open_book.return_to_shelf()
 	open_book = null
+
+
+## Also tidy the books lying around the room back onto their shelves.
+func tidy_up() -> void:
+	put_away_all()
+	for b in get_tree().get_nodes_in_group("loose_books"):
+		(b as Book).return_to_shelf()

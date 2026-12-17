@@ -46,6 +46,10 @@ godot --headless --path . res://tests/test_api.tscn       # data-layer tests
 godot --path . res://tests/screenshots.tscn -- /tmp/shots # renders the app
 ```
 
+## Picking up books
+
+Reach out and touch a book with your hand, then squeeze grip to take it; point the laser and squeeze grip to take one from across the room. Let go of a closed book and it drops: it falls, tumbles and stays where it lands, and a swing throws it. Books weigh what their size suggests (a slim volume about 300 g, a fat one nearly a kilo). Let go of a book next to its own slot and it slides back in; "Put books away" on the wrist menu tidies everything. An open book stays in the air where you leave it, for reading.
+
 ## Spine styles
 
 Spines are drawn from each book's cover, with no extra images. Switch between the two styles on the wrist menu ("Spines: …"):

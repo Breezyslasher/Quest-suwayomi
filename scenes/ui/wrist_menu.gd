@@ -5,6 +5,7 @@ extends Node3D
 
 signal server_pressed
 signal reload_pressed
+signal tidy_pressed
 
 const W := 0.26
 const H := 0.315
@@ -63,7 +64,9 @@ func _ready() -> void:
 		Settings.snap_turn = not Settings.snap_turn
 		_save())
 	# Spine look: swaps every book on the shelves in place.
-	_spine = UIButton.make(self, "", Vector2(W * 0.93, 0.034), Vector3(0, y - step * 4, 0), Color(0.35, 0.28, 0.42))
+	_spine = UIButton.make(self, "", bw, Vector3(-x, y - step * 4, 0), Color(0.35, 0.28, 0.42))
+	var tidy := UIButton.make(self, "Put books away", bw, Vector3(x, y - step * 4, 0), Color(0.42, 0.3, 0.22))
+	tidy.pressed.connect(func() -> void: tidy_pressed.emit())
 	_spine.pressed.connect(func() -> void:
 		var styles: Array = Settings.SPINE_STYLES
 		Settings.spine_style = styles[(styles.find(Settings.spine_style) + 1) % styles.size()]
@@ -91,4 +94,4 @@ func _refresh() -> void:
 	_covers.text = "Volume covers" if Settings.volume_covers else "Plain covers"
 	_move.text = "Smooth move" if Settings.smooth_movement else "Teleport only"
 	_turn.text = "Snap turn" if Settings.snap_turn else "Smooth turn"
-	_spine.text = "Spines: Edge wrap" if Settings.spine_style == "edge_wrap" else "Spines: Blurred art"
+	_spine.text = "Spines: Edge" if Settings.spine_style == "edge_wrap" else "Spines: Blurred"

@@ -35,6 +35,7 @@ func _ready() -> void:
 	check(body.global_position.distance_to(spot.origin) < 0.01, "and the body with it")
 	check(body != null and body.collision_mask == 1, "body only collides with walls and floor")
 	await _test_spines()
+	await _test_physics()
 	print("%d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
 
@@ -61,3 +62,84 @@ func _test_spines() -> void:
 	check(book._badge.position.y > Book.HEIGHT / 2.0, "unread tab sits above the book")
 	Settings.spine_style = saved
 	book.queue_free()
+
+
+## Letting go of a closed book drops it; it lands and stays. Near its slot
+## it goes back on the shelf.
+func _test_physics() -> void:
+	var world := Node3D.new()
+	add_child(world)
+	var floor_body := Mats.collider(world, Vector3(40, 0.2, 40), Vector3(0, -0.1, 0), 1)
+	var shelf := Transform3D(Basis.IDENTITY, Vector3(3, 1.2, 0))
+	var thin := Book.new()
+	thin.setup({"id": 2, "title": "Thin", "thumbnail": "", "chapter_count": 5}, shelf)
+	var fat := Book.new()
+	fat.setup({"id": 3, "title": "Fat", "thumbnail": "", "chapter_count": 300}, shelf)
+	world.add_child(thin)
+	world.add_child(fat)
+	check(fat.mass() > thin.mass() * 2.0 and thin.mass() > 0.15, "weight follows size (%.2f kg, %.2f kg)" % [thin.mass(), fat.mass()])
+	var hand := Node3D.new()
+	world.add_child(hand)
+	hand.global_position = Vector3(0, 1.0, 0)
+	thin.grab(hand, null)
+	for i in 30:
+		await get_tree().process_frame
+	thin.drop()
+	check(thin.state == Book.State.DROPPED, "a closed book let go away from its shelf drops")
+	for i in 120:
+		await get_tree().physics_frame
+	await get_tree().process_frame
+	check(thin.global_position.y < 0.2 and thin.global_position.y > -0.05, "it falls to the floor and lies there (y %.3f)" % thin.global_position.y)
+	check(thin.global_position.distance_to(shelf.origin) > 1.0, "and doesn't snap back to the shelf")
+	check(thin.is_in_group("loose_books"), "it counts as lying around")
+	thin.grab(hand, null)
+	check(thin.state == Book.State.HELD and not thin.is_in_group("loose_books"), "it can be picked up again")
+	thin.drop()
+	fat.grab(hand, null)
+	hand.global_position = shelf.origin + Vector3(0.05, 0, 0)
+	for i in 30:
+		await get_tree().process_frame
+	fat.drop()
+	check(fat.state == Book.State.RETURNING, "let go next to its slot, a book goes back on the shelf")
+	thin.return_to_shelf()
+	check(not thin.is_in_group("loose_books"), "putting away clears it")
+	# Throw: swing the hand forward and let go mid-swing.
+	for i in 40:
+		await get_tree().process_frame
+	thin.grab(hand, null)
+	hand.global_position = Vector3(0, 1.4, 0)
+	for i in 10:
+		await get_tree().process_frame
+	for i in 8:
+		hand.global_position += Vector3(0, 0.01, -0.06)
+		await get_tree().process_frame
+	var released_at := thin.global_position
+	thin.drop()
+	for i in 150:
+		await get_tree().physics_frame
+	await get_tree().process_frame
+	var flew := Vector2(thin.global_position.x - released_at.x, thin.global_position.z - released_at.z).length()
+	check(flew > 0.5, "a swing throws the book (it flew %.2f m)" % flew)
+	# Reach: a hand touching a book can grab it; one 30 cm away can't.
+	var reach_book := Book.new()
+	reach_book.setup({"id": 4, "title": "Reach", "thumbnail": "", "chapter_count": 20}, Transform3D(Basis.IDENTITY, Vector3(-3, 1.2, 0)))
+	world.add_child(reach_book)
+	var inter := Interaction.new()
+	world.add_child(inter)
+	var hi := HandInput.new()
+	hi.hold = Node3D.new()
+	world.add_child(hi.hold)
+	hi.hold.global_position = Vector3(-3, 1.22, 0.03)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	check(inter._book_in_reach(hi) == reach_book, "a hand touching a book can grab it")
+	hi.hold.global_position = Vector3(-3, 1.2, 0.35)
+	check(inter._book_in_reach(hi) == null, "but not one out of reach")
+	var left := Book.palm_hold(true)
+	var right := Book.palm_hold(false)
+	check(left.basis.z.is_equal_approx(Vector3.UP) and right.basis.z.is_equal_approx(Vector3.UP), "held in the palm, cover up")
+	check(absf(right.basis.determinant() - 1.0) < 0.001 and absf(left.basis.determinant() - 1.0) < 0.001, "palm hold is a proper rotation")
+	thin.queue_free()
+	fat.queue_free()
+	hand.queue_free()
+	world.queue_free()

@@ -67,7 +67,9 @@ func _build_sign(w: float, height: float) -> void:
 	count.name = "Count"
 
 
-## Where each of this category's books goes: [[manga, global Transform3D]].
+## Where each of this category's books goes:
+## [[manga, global Transform3D, ends]], where ends says whether the book's
+## front or back cover is on show at the end of a row.
 ## Call once the case is placed.
 func slots() -> Array:
 	var out: Array = []
@@ -75,9 +77,13 @@ func slots() -> Array:
 	var col := 0
 	var row := 0
 	var x := 0.0
+	var run_start := 0
 	for m in mangas:
 		var t := Book.thickness_for(int(m.get("chapter_count", 0)))
 		if x + t > COLUMN_W - 0.02:
+			if not out.is_empty():
+				out[out.size() - 1][2].back = true
+			run_start = out.size()
 			col += 1
 			x = 0.0
 			if col >= columns:
@@ -89,6 +95,8 @@ func slots() -> Array:
 		var column_left := -w / 2.0 + PANEL + col * (COLUMN_W + PANEL) + 0.01
 		var y := FIRST_BOARD + (ROWS - 1 - int(ROW_ORDER[row])) * ROW_H + Book.HEIGHT / 2.0 + 0.001
 		var local := Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(column_left + x + t / 2.0, y, DEPTH / 2.0 - Book.WIDTH / 2.0 - 0.012))
-		out.append([m, global_transform * local])
+		out.append([m, global_transform * local, {"front": out.size() == run_start, "back": false}])
 		x += t + BOOK_GAP
+	if not out.is_empty():
+		out[out.size() - 1][2].back = true
 	return out
