@@ -10,6 +10,8 @@ const ROWS := 6
 const ROW_H := 0.3
 const FIRST_BOARD := 0.09
 const BOOK_GAP := 0.0015
+## Height of the name board above the case.
+const SIGN_H := 0.26
 ## Fill the shelves nearest eye level first, then upwards, then down to the floor.
 const ROW_ORDER := [1, 2, 0, 3, 4, 5]
 
@@ -66,7 +68,7 @@ func update_count() -> void:
 ## A short note above the sign ("Moved to ...").
 func flash(text: String) -> void:
 	if _flash == null:
-		_flash = Mats.label(self, "", 0.0007, Color(1.0, 0.92, 0.7), Vector3(0, height() + 0.3, 0.04), 64)
+		_flash = Mats.label(self, "", 0.0007, Color(1.0, 0.92, 0.7), Vector3(0, height() + SIGN_H + 0.14, 0.04), 64)
 		_flash.name = "Flash"
 	_flash.text = text
 	_flash.visible = true
@@ -99,16 +101,21 @@ func _ready() -> void:
 	_build_sign(w, height)
 
 
+## The category's name on a board above the case: big, bold letters (the
+## spines' Oswald) so it reads from across the room.
 func _build_sign(w: float, height: float) -> void:
-	var board_w := minf(w * 0.8, 1.6)
-	Mats.box(self, Vector3(board_w, 0.16, 0.03), Vector3(0, height + 0.13, 0.02), Mats.wood(Color(0.16, 0.09, 0.05), Vector3(2, 2, 2)))
-	Mats.box(self, Vector3(board_w - 0.02, 0.14, 0.032), Vector3(0, height + 0.13, 0.02), Mats.lit(Color(0.13, 0.08, 0.05), 0.5))
-	var l := Mats.label(self, title, 0.0011, Color(0.96, 0.8, 0.5), Vector3(0, height + 0.14, 0.038), 64)
-	var font := ThemeDB.fallback_font
-	var tw := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 64).x
-	l.pixel_size = minf(0.0011, (board_w - 0.08) / maxf(1.0, tw))
+	var board_w := minf(w * 0.9, 2.0)
+	var y := height + SIGN_H / 2.0 + 0.04
+	Mats.box(self, Vector3(board_w, SIGN_H, 0.03), Vector3(0, y, 0.02), Mats.wood(Color(0.16, 0.09, 0.05), Vector3(2, 2, 2)))
+	Mats.box(self, Vector3(board_w - 0.02, SIGN_H - 0.02, 0.032), Vector3(0, y, 0.02), Mats.lit(Color(0.13, 0.08, 0.05), 0.5))
+	var l := Mats.label(self, title, 0.0011, Color(1.0, 0.85, 0.55), Vector3(0, y + 0.025, 0.038), 96)
+	l.font = Book.spine_font("edge_wrap")
+	var tw := l.font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, 96).x
+	# Letters about 12 cm tall, smaller only when a long name needs the room.
+	l.pixel_size = minf(0.0012, (board_w - 0.1) / maxf(1.0, tw))
 	l.outline_size = 0
-	var count := Mats.label(self, "%d series" % mangas.size(), 0.0004, Color(0.8, 0.68, 0.48), Vector3(0, height + 0.08, 0.038), 48)
+	var count := Mats.label(self, "%d series" % mangas.size(), 0.0005, Color(0.8, 0.68, 0.48), Vector3(0, y - 0.09, 0.038), 48)
+	count.font = Book.spine_font("edge_wrap")
 	count.name = "Count"
 
 
