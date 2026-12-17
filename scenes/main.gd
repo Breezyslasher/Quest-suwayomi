@@ -6,6 +6,10 @@ var home: HomeRoom
 var player: Player
 var interaction: Interaction
 var setup_panel: SetupPanel
+var store: BookStore
+var directory: StoreDirectory
+## Where you are: "home" or "store".
+var place := "home"
 var wrist: WristMenu
 var board: Node3D
 var _board_title: Label3D
@@ -42,6 +46,7 @@ func _ready() -> void:
 		setup_panel.visible = false
 		Library.refresh())
 
+	_build_stores()
 	_build_wrist_menu()
 	_build_board()
 	if not player.xr_active:
@@ -65,7 +70,7 @@ func _ready() -> void:
 func _on_loaded() -> void:
 	Diag.log("library loaded: %d series on %d shelves" % [Library.mangas.size(), Library.shelves.size()])
 	home.build(Library.shelves)
-	if not _placed:
+	if not _placed and place == "home":
 		_placed = true
 		player.place_at(home.start_transform())
 	var count := Library.mangas.size()
@@ -105,6 +110,69 @@ func _build_wrist_menu() -> void:
 		_show_setup())
 	wrist.reload_pressed.connect(func() -> void: Library.refresh())
 	wrist.tidy_pressed.connect(func() -> void: interaction.tidy_up())
+	wrist.stores_pressed.connect(func() -> void:
+		wrist.visible = false
+		_show_directory())
+	wrist.home_pressed.connect(func() -> void:
+		wrist.visible = false
+		go_home())
+
+
+# ---------------------------------------------------------------- bookstores
+
+func _build_stores() -> void:
+	# Far off from the house, so the two never overlap.
+	store = BookStore.new()
+	store.name = "BookStore"
+	store.position = Vector3(0, 0, 400)
+	add_child(store)
+	store.home_pressed.connect(go_home)
+	store.stores_pressed.connect(_show_directory)
+	store.bought.connect(func(m: Dictionary) -> void:
+		home.add_book(m)
+		var name := Library.server_name if not Library.server_name.is_empty() else "Suwayomi"
+		wrist.set_status("%s: %d series on %d shelves" % [name, Library.mangas.size(), Library.shelves.size()]))
+	directory = StoreDirectory.new()
+	directory.name = "StoreDirectory"
+	directory.visible = false
+	add_child(directory)
+	directory.store_chosen.connect(visit_store)
+	directory.home_pressed.connect(func() -> void:
+		directory.visible = false
+		go_home())
+
+
+func _show_directory() -> void:
+	if not Api.is_configured():
+		_show_setup()
+		return
+	_place_panel(directory, 0.9)
+	directory.visible = true
+	directory.refresh()
+
+
+## Off to a bookstore. The house is hidden meanwhile (nothing of it to draw).
+func visit_store(src: Dictionary) -> void:
+	Diag.log("visiting store '%s' (%s)" % [src.get("name", ""), src.get("id", "")])
+	interaction.put_away_all()
+	directory.visible = false
+	board.visible = false
+	store.open_source(src)
+	home.visible = false
+	place = "store"
+	player.place_at(store.entrance())
+
+
+## Back home: the store closes (its books go) and you're at your shelves.
+func go_home() -> void:
+	directory.visible = false
+	if place == "home":
+		return
+	interaction.put_away_all()
+	store.clear()
+	home.visible = true
+	place = "home"
+	player.place_at(home.start_transform())
 
 
 func _toggle_menu(_side: String) -> void:
@@ -119,16 +187,21 @@ func _show_setup() -> void:
 	while player.xr_active and player.head.position.y < 0.5 and waited < 2.0:
 		await get_tree().process_frame
 		waited += get_process_delta_time()
+	_place_panel(setup_panel, 0.85)
+	setup_panel.visible = true
+
+
+## Stand a panel in front of you, a little above eye level, tilted to you.
+func _place_panel(panel: Node3D, distance: float) -> void:
 	var head := player.head
 	var fwd := -head.global_basis.z
 	fwd.y = 0
 	if fwd.length() < 0.01:
 		fwd = Vector3.FORWARD
 	fwd = fwd.normalized()
-	var pos := head.global_position + fwd * 0.85
+	var pos := head.global_position + fwd * distance
 	pos.y = head.global_position.y + 0.12
-	setup_panel.global_transform = Transform3D(Basis.looking_at(fwd, Vector3.UP), pos).rotated_local(Vector3.RIGHT, deg_to_rad(-12))
-	setup_panel.visible = true
+	panel.global_transform = Transform3D(Basis.looking_at(fwd, Vector3.UP), pos).rotated_local(Vector3.RIGHT, deg_to_rad(-12))
 
 
 # ---------------------------------------------------------------- status board

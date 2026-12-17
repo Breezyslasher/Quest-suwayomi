@@ -1,0 +1,130 @@
+class_name StoreDirectory
+extends Node3D
+## The travel hub: a board listing the bookstores (your Suwayomi sources).
+## Pick one and you're taken there. Adult (NSFW) stores stay hidden unless
+## you show them here.
+
+signal store_chosen(source: Dictionary)
+signal home_pressed
+signal closed
+
+const W := 0.78
+const H := 0.62
+const COLS := 2
+const ROWS := 6
+const PER_PAGE := COLS * ROWS
+
+## Fetches the stores: () -> {"sources", "error"}. Tests swap in their own.
+var fetch_sources: Callable = Api.fetch_sources
+
+var sources: Array = []
+var page := 0
+var _status: Label3D
+var _buttons: Array[UIButton] = []
+var _prev: UIButton
+var _next: UIButton
+var _nsfw: UIButton
+var _loading := false
+
+
+func _ready() -> void:
+	Mats.box(self, Vector3(W, H, 0.02), Vector3(0, -H / 2.0 + 0.06, -0.012), Mats.lit(Color(0.09, 0.1, 0.14), 0.6))
+	Mats.box(self, Vector3(W, 0.006, 0.022), Vector3(0, 0.06, -0.01), Mats.glow(Color(0.35, 0.75, 0.6), 1.5))
+	var title := Mats.label(self, "Bookstores", 0.0009, Color(0.92, 0.98, 0.9), Vector3(0, 0.025, 0), 48)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_status = Mats.label(self, "", 0.0005, Color(0.75, 0.8, 0.9), Vector3(0, -0.02, 0), 40)
+	_status.width = W / 0.0005 * 0.9
+	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_status.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var bw := Vector2(W * 0.46, 0.05)
+	for i in PER_PAGE:
+		var col := i % COLS
+		var row := i / COLS
+		var b := UIButton.make(self, "", bw, Vector3((col - 0.5) * W * 0.49, -0.075 - row * 0.062, 0), Color(0.18, 0.3, 0.28))
+		b.pressed.connect(_choose.bind(i))
+		_buttons.append(b)
+	var y := -0.075 - ROWS * 0.062 - 0.01
+	var small := Vector2(0.14, 0.045)
+	_prev = UIButton.make(self, "< Prev", small, Vector3(-0.3, y, 0))
+	_prev.pressed.connect(func() -> void: _turn(-1))
+	_next = UIButton.make(self, "Next >", small, Vector3(-0.15, y, 0))
+	_next.pressed.connect(func() -> void: _turn(1))
+	_nsfw = UIButton.make(self, "", Vector2(0.17, 0.045), Vector3(0.025, y, 0), Color(0.3, 0.22, 0.3))
+	_nsfw.pressed.connect(func() -> void:
+		Settings.show_nsfw = not Settings.show_nsfw
+		Settings.save_settings()
+		page = 0
+		_show_page())
+	var home := UIButton.make(self, "My library", Vector2(0.14, 0.045), Vector3(0.195, y, 0), Color(0.42, 0.3, 0.22))
+	home.pressed.connect(func() -> void: home_pressed.emit())
+	var close := UIButton.make(self, "Close", Vector2(0.09, 0.045), Vector3(0.325, y, 0), Color(0.35, 0.25, 0.25))
+	close.pressed.connect(func() -> void:
+		visible = false
+		closed.emit())
+	_show_page()
+
+
+## Ask the server for its stores (each time the board opens, so newly
+## installed extensions show up).
+func refresh() -> void:
+	if _loading:
+		return
+	_loading = true
+	_status.text = "Looking up your stores..."
+	var res: Dictionary = await fetch_sources.call()
+	_loading = false
+	if not res.error.is_empty():
+		_status.text = "Couldn't list the stores: %s" % res.error
+		sources = []
+	else:
+		# Suwayomi's "Local source" (id 0) is your own files, not a store.
+		sources = (res.sources as Array).filter(func(s: Dictionary) -> bool: return str(s.id) != "0")
+		page = clampi(page, 0, maxi(0, (visible_sources().size() - 1) / PER_PAGE))
+	_show_page()
+
+
+## The stores on show: adult ones only when you've asked for them.
+func visible_sources() -> Array:
+	if Settings.show_nsfw:
+		return sources
+	return sources.filter(func(s: Dictionary) -> bool: return not bool(s.get("nsfw", false)))
+
+
+func _turn(by: int) -> void:
+	var pages := maxi(1, ceili(visible_sources().size() / float(PER_PAGE)))
+	page = posmod(page + by, pages)
+	_show_page()
+
+
+func _show_page() -> void:
+	var list := visible_sources()
+	var pages := maxi(1, ceili(list.size() / float(PER_PAGE)))
+	for i in PER_PAGE:
+		var idx := page * PER_PAGE + i
+		var b := _buttons[i]
+		b.visible = idx < list.size()
+		if b.visible:
+			var s: Dictionary = list[idx]
+			b.text = str(s.name) if str(s.lang).is_empty() or str(s.name).contains("(") else "%s (%s)" % [s.name, str(s.lang).to_upper()]
+	_prev.visible = pages > 1
+	_next.visible = pages > 1
+	_nsfw.text = "Adult: shown" if Settings.show_nsfw else "Adult: hidden"
+	if _loading:
+		return
+	var hidden := sources.size() - list.size()
+	if sources.is_empty() and _status.text.begins_with("Couldn't"):
+		return
+	if list.is_empty():
+		_status.text = "No stores yet. Install extensions in Suwayomi to open some." if sources.is_empty() else "Only adult stores here: show them with the button below."
+	else:
+		_status.text = "Pick a store to visit.%s%s" % [
+			"  Page %d of %d." % [page + 1, pages] if pages > 1 else "",
+			"  (%d adult hidden)" % hidden if hidden > 0 else ""]
+
+
+func _choose(i: int) -> void:
+	var list := visible_sources()
+	var idx := page * PER_PAGE + i
+	if idx < list.size():
+		visible = false
+		store_chosen.emit(list[idx])

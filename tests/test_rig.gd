@@ -38,6 +38,8 @@ func _ready() -> void:
 	await _test_physics()
 	await _test_neighbours()
 	await _test_reshelve()
+	await _test_store()
+	await _test_directory()
 	print("%d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
 
@@ -132,7 +134,6 @@ func _test_reshelve() -> void:
 	book.drop()
 	check(book.shelf_case == reading and library.books.size() == 1 and book.home == was, "let go at the Library bookcase, it goes back to its own shelf")
 	home.queue_free()
-	Book.reshelve = Callable()
 
 
 ## Taking a book off a shelf shows the covers of the books either side.
@@ -273,3 +274,149 @@ func _test_physics() -> void:
 	fat.queue_free()
 	hand.queue_free()
 	world.queue_free()
+
+
+## A bookstore: shelves fill from the source, restock pages through it,
+## picking a book up fetches its blurb, and putting it on the counter buys it
+## into the chosen category, onto the bookcase at home.
+func _test_store() -> void:
+	var saved_cats := Library.categories
+	var saved_mangas := Library.mangas
+	var saved_shelves := Library.shelves
+	Library.categories = [{"id": 0, "name": "Default", "order": 0}, {"id": 1, "name": "Reading", "order": 1}]
+	var owned := {"id": 1, "title": "Owned One", "thumbnail": "", "chapter_count": 5, "categories": [1], "unread": 1}
+	Library.mangas = [owned]
+	Library.shelves = Library.group_by_category(Library.categories, Library.mangas)
+	var home := HomeRoom.new()
+	add_child(home)
+	home.build(Library.shelves)
+
+	var store := BookStore.new()
+	add_child(store)
+	store.position = Vector3(0, 0, 400)
+	var log := {"pages": [], "details": 0, "bought": []}
+	store.fetch_page = func(src: String, kind: String, page: int) -> Dictionary:
+		log.pages.append("%s %s %d" % [src, kind, page])
+		await get_tree().process_frame
+		var out: Array = []
+		var n := 20
+		if kind == "LATEST":
+			n = 18
+		for i in n:
+			var id := (100 if kind == "POPULAR" else 500) + (page - 1) * 20 + i
+			out.append({"id": 1 if (kind == "POPULAR" and page == 1 and i == 0) else id, "title": "Store %d" % id, "thumbnail": "", "description": "", "chapter_count": 0, "categories": [], "in_library": false})
+		return {"mangas": out, "has_next": kind == "POPULAR" and page < 3, "error": ""}
+	store.fetch_details = func(id: int) -> Dictionary:
+		log.details += 1
+		await get_tree().process_frame
+		return {"manga": {"id": id, "title": "Store %d" % id, "description": "A blurb.", "author": "Someone"}, "error": ""}
+	store.buy_on_server = func(id: int, cat: int) -> String:
+		log.bought.append([id, cat])
+		await get_tree().process_frame
+		return ""
+	var got := {"bought": []}
+	store.bought.connect(func(m: Dictionary) -> void:
+		got.bought.append(m)
+		home.add_book(m))
+	store.open_source({"id": "77", "name": "Test Shop (EN)", "lang": "en", "latest": true})
+	for i in 20:
+		await get_tree().process_frame
+	check(store._name_sign.text == "TEST SHOP", "the store's name goes up on the sign (got %s)" % store._name_sign.text)
+	var pop: Dictionary = store.shelves.POPULAR
+	check(log.pages.has("77 POPULAR 1") and log.pages.has("77 POPULAR 3"), "bestsellers fetched page by page: %s" % [log.pages])
+	check((pop.books as Array).size() == BookStore.WALL_COLS * BookStore.WALL_ROWS, "bestsellers wall filled (%d)" % (pop.books as Array).size())
+	check((store.shelves.LATEST.books as Array).size() == 18, "new arrivals table filled")
+	var first: Book = pop.books[0]
+	check(first.is_owned() and first._owned_tag != null, "a series you have wears the In your library sticker")
+	check(not (pop.books[1] as Book).is_owned(), "others don't")
+	check(not (pop.books[1] as Book).details_ready, "no blurb yet: the back waits for it")
+
+	store.restock("POPULAR")
+	for i in 10:
+		await get_tree().process_frame
+	check((pop.books as Array).size() == 4 and int(pop.offset) == 56, "restock: the rest of the list (%d)" % (pop.books as Array).size())
+	check(not first.is_inside_tree() if is_instance_valid(first) else true, "the old books are cleared away")
+	store.restock("POPULAR")
+	for i in 10:
+		await get_tree().process_frame
+	check(int(pop.offset) == 0 and (pop.books as Array).size() == 56, "after the last, restock starts over")
+	check(log.pages.size() == 4, "without asking the server again")
+
+	# Pick one up: its blurb comes.
+	var book: Book = pop.books[3]
+	var hand := Node3D.new()
+	store.add_child(hand)
+	hand.global_position = book.global_position + Vector3(0, 0, 0.3)
+	book.grab(hand, null)
+	for i in 10:
+		await get_tree().process_frame
+	check(log.details == 1 and book.details_ready and book.manga.description == "A blurb.", "taking a book fetches its blurb")
+	# Put it on the counter: the till opens.
+	hand.global_position = store._counter.to_global(Vector3(0, BookStore.COUNTER_TOP + 0.15, 0.3))
+	for i in 30:
+		await get_tree().process_frame
+	check(store.on_counter(book.global_position), "held over the counter")
+	book.drop()
+	check(store._pending == book and store._checkout.visible, "put down at the register: checkout opens")
+	await get_tree().process_frame
+	var buttons := store._checkout_buttons.get_children()
+	check(buttons.size() == 3 and (buttons[0] as UIButton).text == "Reading", "choose a category: Reading, No category, Put it back")
+	(buttons[0] as UIButton).press()
+	for i in 10:
+		await get_tree().process_frame
+	check(log.bought == [[int(book.manga.id), 1]], "bought on the server, into Reading")
+	check(Library.owns(int(book.manga.id)) and book.is_owned(), "it's yours now, sticker and all")
+	var reading: Bookcase = null
+	for bc in home.cases:
+		if bc.category_id == 1:
+			reading = bc
+	var on_shelf := false
+	if reading != null:
+		for b in reading.books:
+			on_shelf = on_shelf or int(b.manga.id) == int(book.manga.id)
+	check(on_shelf, "and on the Reading bookcase at home")
+	await get_tree().create_timer(2.0).timeout
+	check(store._pending == null and not store._checkout.visible, "the till closes")
+
+	# Owned books aren't sold twice.
+	book.grab(hand, null)
+	for i in 30:
+		await get_tree().process_frame
+	book.drop()
+	check(store._pending == null and store._register_note.text.begins_with("Already"), "a book you own: Already in your library")
+
+	store.clear()
+	await get_tree().process_frame
+	check(store.books_root.get_child_count() == 0, "leaving the store clears its books")
+	store.queue_free()
+	home.queue_free()
+	Library.categories = saved_cats
+	Library.mangas = saved_mangas
+	Library.shelves = saved_shelves
+
+
+## The travel hub lists the stores, adult ones only when asked.
+func _test_directory() -> void:
+	var saved := Settings.show_nsfw
+	Settings.show_nsfw = false
+	var d := StoreDirectory.new()
+	d.fetch_sources = func() -> Dictionary:
+		await get_tree().process_frame
+		return {"sources": [
+			{"id": "0", "name": "Local source", "lang": "localsourcelang", "nsfw": false, "latest": false},
+			{"id": "1", "name": "After Dark (EN)", "lang": "en", "nsfw": true, "latest": true},
+			{"id": "2", "name": "Mock Books (EN)", "lang": "en", "nsfw": false, "latest": true},
+		], "error": ""}
+	add_child(d)
+	await d.refresh()
+	check(d.sources.size() == 2, "your own files (Local source) aren't a store")
+	check(d.visible_sources().size() == 1 and d._buttons[0].text == "Mock Books (EN)" and not d._buttons[1].visible, "adult stores hidden by default")
+	var picked := {"src": {}}
+	d.store_chosen.connect(func(src: Dictionary) -> void: picked.src = src)
+	Settings.show_nsfw = true
+	d._show_page()
+	check(d._buttons[0].text == "After Dark (EN)" and d._buttons[1].visible, "shown when you ask")
+	d._buttons[1].press()
+	check(str(picked.src.get("id", "")) == "2", "pressing a store takes you there")
+	Settings.show_nsfw = saved
+	d.queue_free()

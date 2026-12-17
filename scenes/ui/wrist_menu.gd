@@ -6,9 +6,11 @@ extends Node3D
 signal server_pressed
 signal reload_pressed
 signal tidy_pressed
+signal stores_pressed
+signal home_pressed
 
 const W := 0.26
-const H := 0.315
+const H := 0.357
 
 var _rtl: UIButton
 var _spread: UIButton
@@ -71,7 +73,11 @@ func _ready() -> void:
 		var styles: Array = Settings.SPINE_STYLES
 		Settings.spine_style = styles[(styles.find(Settings.spine_style) + 1) % styles.size()]
 		_save())
-	var hint := Mats.label(self, "Stick on the book hand: left/right turns pages, up/down resizes.", 0.00026, Color(0.6, 0.62, 0.7), Vector3(0, y - step * 5 + 0.004, 0), 34)
+	var stores := UIButton.make(self, "Bookstores", bw, Vector3(-x, y - step * 5, 0), Color(0.18, 0.36, 0.3))
+	stores.pressed.connect(func() -> void: stores_pressed.emit())
+	var home := UIButton.make(self, "My library", bw, Vector3(x, y - step * 5, 0), Color(0.42, 0.3, 0.22))
+	home.pressed.connect(func() -> void: home_pressed.emit())
+	var hint := Mats.label(self, "Stick on the book hand: left/right turns pages, up/down resizes.", 0.00026, Color(0.6, 0.62, 0.7), Vector3(0, y - step * 6 + 0.004, 0), 34)
 	hint.width = W / 0.00026 * 0.9
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

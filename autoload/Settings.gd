@@ -34,6 +34,10 @@ var volume_covers := true
 ## "blurred_art" (a blurred slice of the cover with rules, style D).
 var spine_style := "edge_wrap"
 
+# Bookstores
+## Show sources marked adult (NSFW) in the travel hub.
+var show_nsfw := false
+
 
 func _ready() -> void:
 	load_settings()
@@ -90,6 +94,7 @@ func load_settings() -> void:
 	lighting = str(cfg.get_value("comfort", "lighting", "evening"))
 	volume_covers = bool(cfg.get_value("covers", "volume_covers", true))
 	spine_style = str(cfg.get_value("covers", "spine_style", "edge_wrap"))
+	show_nsfw = bool(cfg.get_value("stores", "show_nsfw", false))
 	if spine_style not in SPINE_STYLES:
 		spine_style = "edge_wrap"
 
@@ -107,6 +112,7 @@ func save_settings() -> void:
 	cfg.set_value("comfort", "lighting", lighting)
 	cfg.set_value("covers", "volume_covers", volume_covers)
 	cfg.set_value("covers", "spine_style", spine_style)
+	cfg.set_value("stores", "show_nsfw", show_nsfw)
 	cfg.save(PATH)
 	changed.emit()
 

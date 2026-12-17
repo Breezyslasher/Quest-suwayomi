@@ -4,11 +4,12 @@ extends Node
 ##   godot --path . res://tests/screenshots.tscn -- <out_dir>
 
 var out := "user://shots"
+const ROOM_FRONT := 2.2
 
 
 func _ready() -> void:
 	# Never hang a CI run: give up after a minute.
-	get_tree().create_timer(90.0).timeout.connect(func() -> void:
+	get_tree().create_timer(150.0).timeout.connect(func() -> void:
 		push_error("screenshots timed out")
 		get_tree().quit(1))
 	var args := OS.get_cmdline_user_args()
@@ -70,6 +71,49 @@ func _ready() -> void:
 	main._show_setup()
 	await _frames(10)
 	await _shot("7_setup")
+	main.setup_panel.visible = false
+
+	# Bookstores: the directory, then a store.
+	main._show_directory()
+	await _wait(1.0)
+	await _shot("8_directory")
+	var src: Dictionary = main.directory.visible_sources().filter(func(x: Dictionary) -> bool: return str(x.id) == "1001")[0]
+	main.visit_store(src)
+	await _wait(3.0)
+	var store: BookStore = main.store
+	cam.global_transform = store.entrance() * Transform3D(Basis.IDENTITY, Vector3(0, 1.6, 0))
+	cam.rotation = Vector3(-0.08, 0, 0)
+	await _frames(10)
+	await _shot("9_store")
+	cam.global_position = store.to_global(Vector3(0, 1.5, -ROOM_FRONT))
+	cam.look_at(store.to_global(Vector3(0, 1.4, -BookStore.ROOM_D / 2.0)))
+	await _frames(10)
+	await _shot("9b_bestsellers")
+	cam.global_position = store.to_global(BookStore.TABLE_POS + Vector3(0, 1.55, 0.9))
+	cam.look_at(store.to_global(BookStore.TABLE_POS + Vector3(0, 0.8, -0.1)))
+	await _frames(10)
+	await _shot("9c_new_arrivals")
+	# Pick a bestseller up (its blurb comes for the back), then buy it.
+	var sale: Book = store.shelves.POPULAR.books[2]
+	main.interaction._take(hand, sale)
+	await _wait(1.5)
+	await _shot("10_store_book")
+	main.interaction.put_away_all()
+	sale.global_position = store._counter.to_global(Vector3(0, BookStore.COUNTER_TOP + 0.1, 0.3))
+	store.try_checkout(sale)
+	await _wait(0.8)
+	cam.global_position = store._counter.to_global(Vector3(-1.3, 1.6, 0.2))
+	cam.look_at(store._counter.to_global(Vector3(0, 1.3, 0.1)))
+	await _frames(10)
+	await _shot("11_checkout")
+	# A sample read of another.
+	var sample: Book = store.shelves.POPULAR.books[4]
+	cam.global_position = store.to_global(Vector3(0, 1.6, -2.0))
+	cam.rotation = Vector3(-0.1, 0, 0)
+	main.interaction._take(hand, sample)
+	main.interaction._open(sample)
+	await _wait(4.0)
+	await _shot("12_sample")
 	get_tree().quit()
 
 

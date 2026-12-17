@@ -83,12 +83,52 @@ func _ready() -> void:
 	Library.recategorize(mover, back.categories)
 	check((Library.shelves[0].mangas as Array).has(mover), "and it's on the Library shelf")
 
+	await _test_stores()
+
 	var bad := ImageCache.decode_image(PackedByteArray([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]), 512)
 	check(bad == null, "garbage bytes are rejected, not crashed on")
 
 	_test_volume_covers(Library.mangas)
 	print("%d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
+
+
+func _test_stores() -> void:
+	var src := await Api.fetch_sources()
+	check(src.error.is_empty() and src.sources.size() == 3, "three bookstores: %s" % [src.error])
+	if src.sources.size() < 3:
+		return
+	check(src.sources[0].name == "After Dark (EN)" and src.sources[0].nsfw, "sorted by name, adult flag read")
+	check(not src.sources[2].latest, "Old Paper has no Latest shelf")
+	var shop: String = src.sources[1].id
+	var p1 := await Api.fetch_store_page(shop, "POPULAR", 1)
+	check(p1.error.is_empty() and p1.mangas.size() == 20 and p1.has_next, "Popular page 1: 20 books, more to come")
+	var p3 := await Api.fetch_store_page(shop, "POPULAR", 3)
+	check(p3.mangas.size() == 10 and not p3.has_next, "Popular page 3 is the last")
+	var latest := await Api.fetch_store_page(shop, "LATEST", 1)
+	check(latest.mangas.size() == 12, "Latest: 12 books")
+	check(p1.mangas[0].in_library and Library.owns(int(p1.mangas[0].id)), "a series you have shows as owned")
+	var book: Dictionary = p1.mangas[1]
+	check(not book.in_library and not Library.owns(int(book.id)), "a store book isn't owned yet")
+	check(book.description.is_empty(), "store listings come without a blurb")
+	var det := await Api.fetch_details(int(book.id))
+	check(det.error.is_empty() and not det.manga.description.is_empty(), "details fill the blurb in")
+	check((await Api.fetch_store_page("999", "POPULAR", 1)).error != "", "unknown store: error, no crash")
+
+	var err := await Api.buy(int(book.id), 2)
+	check(err.is_empty(), "buying works: " + err)
+	var mine := Library.add_bought(det.manga, 2)
+	check(Library.owns(int(book.id)) and mine.categories == [2], "bought series joins the library")
+	var favs: Array = Library.shelves.filter(func(s): return s.name == "Favorites")
+	check(not favs.is_empty() and (favs[0].mangas as Array).has(mine), "on the shelf of the category chosen")
+	check(Library.add_bought(det.manga, 2) == mine and Library.mangas.size() == 13, "buying twice doesn't duplicate")
+	check((await Api.fetch_source_chapters(int(book.id))).is_empty(), "server fetches its chapters")
+	var again := await Api.fetch_store_page(shop, "POPULAR", 1)
+	check(again.mangas[1].in_library, "the store now shows it owned")
+	await Library.refresh()
+	check(Library.owns(int(book.id)), "and it comes back on reload")
+	var cats: Array = (Library.mangas.filter(func(m): return int(m.id) == int(book.id))[0] as Dictionary).categories
+	check(cats == [2], "in the chosen category on the server: %s" % [cats])
 
 
 func _test_volume_covers(mangas: Array) -> void:

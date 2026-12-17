@@ -15,6 +15,18 @@ const CATEGORY_MUTATION := "mutation($id: Int!, $clear: Boolean, $add: [Int!], $
 const PROGRESS_MUTATION := "mutation($id: Int!, $lastPageRead: Int!, $isRead: Boolean!) { updateChapter(input: { id: $id, patch: { lastPageRead: $lastPageRead, isRead: $isRead } }) { chapter { id } } }"
 const ABOUT_QUERY := "{ aboutServer { name version } }"
 
+# Bookstores (sources)
+const SOURCES_QUERY := "{ sources { nodes { id name lang displayName isNsfw supportsLatest } } }"
+const STORE_FIELDS := "id title thumbnailUrl inLibrary description author artist genre status url initialized source { name }"
+## One page of a store: Popular, Latest or a search. The input goes as one
+## object (as Suwayomi's web UI sends it), source id as a string.
+const STORE_MUTATION := "mutation($input: FetchSourceMangaInput!) { fetchSourceManga(input: $input) { hasNextPage mangas { " + STORE_FIELDS + " } } }"
+## Full details of one series from its source (blurb, author, genres).
+const DETAILS_MUTATION := "mutation($id: Int!) { fetchManga(input: { id: $id }) { manga { " + STORE_FIELDS + " } } }"
+const BUY_MUTATION := "mutation($id: Int!) { updateManga(input: { id: $id, patch: { inLibrary: true } }) { manga { id inLibrary } } }"
+## Ask the source for a series' chapter list (needed before a first read).
+const FETCH_CHAPTERS_MUTATION := "mutation($id: Int!) { fetchChapters(input: { mangaId: $id }) { chapters { id } } }"
+
 const MAX_REQUESTS := 8
 
 var _active := 0
@@ -175,6 +187,8 @@ static func parse_manga(n: Variant) -> Dictionary:
 		"unread": int_or(n.get("unreadCount"), 0),
 		"chapter_count": int_or(chapters.get("totalCount"), 0) if typeof(chapters) == TYPE_DICTIONARY else 0,
 		"categories": cats,
+		"in_library": n.get("inLibrary") == true,
+		"initialized": n.get("initialized") != false,
 	}
 
 
@@ -210,6 +224,78 @@ func fetch_page_urls(chapter_id: int) -> Dictionary:
 			if typeof(p) == TYPE_STRING and not str(p).is_empty():
 				pages.append(absolute(str(p)))
 	return {"pages": pages, "error": ""}
+
+
+# ---------------------------------------------------------------- bookstores
+
+## Installed sources, each a bookstore: [{id (string), name, lang, nsfw,
+## latest}], sorted by name.
+func fetch_sources() -> Dictionary:
+	var res := await graphql(SOURCES_QUERY)
+	if not res.error.is_empty():
+		return {"sources": [], "error": res.error}
+	var out: Array = []
+	for n in nodes(res.data, "sources"):
+		if typeof(n) != TYPE_DICTIONARY or typeof(n.get("id")) == TYPE_NIL:
+			continue
+		var display := str_or_empty(n.get("displayName"))
+		out.append({
+			"id": str(n.id),
+			"name": display if not display.is_empty() else str_or_empty(n.get("name")),
+			"lang": str_or_empty(n.get("lang")),
+			"nsfw": bool(n.get("isNsfw", false)),
+			"latest": bool(n.get("supportsLatest", true)),
+		})
+	out.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.name).naturalnocasecmp_to(str(b.name)) < 0)
+	return {"sources": out, "error": ""}
+
+
+## A page of a store's shelf: kind is "POPULAR", "LATEST" or "SEARCH".
+## Returns {"mangas": [...], "has_next": bool, "error"}.
+func fetch_store_page(source_id: String, kind: String, page: int, query: String = "") -> Dictionary:
+	var input := {"source": source_id, "type": kind, "page": page}
+	if kind == "SEARCH":
+		input["query"] = query
+	var res := await graphql(STORE_MUTATION, {"input": input}, 60.0)
+	if not res.error.is_empty():
+		return {"mangas": [], "has_next": false, "error": res.error}
+	var payload: Variant = res.data.get("fetchSourceManga")
+	if typeof(payload) != TYPE_DICTIONARY:
+		return {"mangas": [], "has_next": false, "error": "The store sent nothing back"}
+	var mangas: Array = []
+	for n in payload.get("mangas", []):
+		var m := parse_manga(n)
+		if not m.is_empty():
+			mangas.append(m)
+	return {"mangas": mangas, "has_next": bool(payload.get("hasNextPage", false)), "error": ""}
+
+
+## Fill in a store book's details (blurb, author...). Returns {"manga", "error"}.
+func fetch_details(manga_id: int) -> Dictionary:
+	var res := await graphql(DETAILS_MUTATION, {"id": manga_id}, 60.0)
+	if not res.error.is_empty():
+		return {"manga": {}, "error": res.error}
+	var payload: Variant = res.data.get("fetchManga")
+	var m := parse_manga(payload.get("manga") if typeof(payload) == TYPE_DICTIONARY else null)
+	return {"manga": m, "error": "" if not m.is_empty() else "No details"}
+
+
+## Buy: add a series to the library, on a category's shelf (0: none).
+## Returns the error, "" on success.
+func buy(manga_id: int, category_id: int) -> String:
+	var res := await graphql(BUY_MUTATION, {"id": manga_id})
+	if not res.error.is_empty():
+		return res.error
+	if category_id != 0:
+		var moved := await move_manga(manga_id, 0, category_id)
+		return moved.error
+	return ""
+
+
+## Have the server fetch a series' chapter list from its source.
+func fetch_source_chapters(manga_id: int) -> String:
+	var res := await graphql(FETCH_CHAPTERS_MUTATION, {"id": manga_id}, 90.0)
+	return res.error
 
 
 ## What to ask the server for when a series moves from one category's

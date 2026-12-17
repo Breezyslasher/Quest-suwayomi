@@ -31,7 +31,8 @@ static var _fonts := {}
 
 ## The back cover texture for this book: from disk when it has been built
 ## before, else built now. `cover_url` is the front cover it's made from.
-static func texture_for(host: Node, manga: Dictionary, cover_url: String) -> Texture2D:
+## `keep` false (a bookstore's book): built fresh, not saved.
+static func texture_for(host: Node, manga: Dictionary, cover_url: String, keep: bool = true) -> Texture2D:
 	if DisplayServer.get_name() == "headless":
 		return null  # nothing renders without a display (tests, exports)
 	var name := "%d_%s_v%d" % [int(manga.get("id", 0)), (cover_url + str(manga.get("title", ""))).md5_text().left(12), VERSION]
@@ -44,7 +45,7 @@ static func texture_for(host: Node, manga: Dictionary, cover_url: String) -> Tex
 			if png != null and not png.is_empty() and png.save_webp(path, true, WEBP_QUALITY) == OK:
 				DirAccess.remove_absolute(old)
 			return null)
-	if FileAccess.file_exists(path):
+	if keep and FileAccess.file_exists(path):
 		var cached: Variant = await _run(host, func() -> Variant:
 			var img := Image.load_from_file(path)
 			if img != null and not img.is_empty():
@@ -54,7 +55,7 @@ static func texture_for(host: Node, manga: Dictionary, cover_url: String) -> Tex
 			return ImageTexture.create_from_image(cached)
 	var cover: Image = null
 	if not cover_url.is_empty():
-		cover = await ImageCache.cover_image(cover_url)
+		cover = await ImageCache.cover_image(cover_url, keep)
 	if not is_instance_valid(host) or not host.is_inside_tree():
 		return null
 	while _busy:
@@ -66,9 +67,10 @@ static func texture_for(host: Node, manga: Dictionary, cover_url: String) -> Tex
 	_busy = false
 	if img == null:
 		return null
-	DirAccess.make_dir_recursive_absolute(DIR)
-	var to_save := img.duplicate() as Image
-	await _run(host, func() -> Variant: return to_save.save_webp(path, true, WEBP_QUALITY))
+	if keep:
+		DirAccess.make_dir_recursive_absolute(DIR)
+		var to_save := img.duplicate() as Image
+		await _run(host, func() -> Variant: return to_save.save_webp(path, true, WEBP_QUALITY))
 	img.generate_mipmaps()
 	return ImageTexture.create_from_image(img)
 

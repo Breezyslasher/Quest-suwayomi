@@ -54,6 +54,23 @@ Reach out and touch a book with your hand, then squeeze grip to take it: your fi
 
 Carry a book to another category's bookcase and let go of it gently in front of the shelves (a throw still flies): it goes on the end of that bookcase, the books it left close up, and the series moves to that category on your Suwayomi server. The Library bookcase doesn't take books from other categories (the book goes back to its own shelf). Other categories the series is in are kept. If the server says no, the book goes back where it came from and the bookcase shows why.
 
+## Bookstores
+
+Each source installed in your Suwayomi server is a bookstore. Press "Bookstores" on the wrist menu to open the store list, and pick one to go there. Adult (NSFW) stores are hidden until you press "Adult: shown" on that list.
+
+Every store has the same layout, with its name over the back wall:
+
+- **Bestsellers wall:** the source's Popular list, face-out on ledges.
+- **New Arrivals table:** its Latest list, lying cover-up. Stores without a Latest list say so on the table.
+- **Restock:** puts the next lot of books out, fetching more from the source as needed. After the last lot it starts again from the top.
+- **Pick a book up:** its blurb is fetched and printed on the back cover.
+- **Open a book:** reads a sample of the first chapter. Nothing is marked as read.
+- **Register:** put a book down on the counter to buy it, then pick the category it goes in, or "No category" for the Library bookcase. Buying adds the series to your Suwayomi library in that category, and it appears on that bookcase at home straight away. Series you already have carry an "In your library" sticker, and the register won't sell them twice.
+
+To leave, use the stand by the door ("Back to my library", "Other stores") or "My library" on the wrist menu. Bookstore covers go in the page cache, which is pruned, not in the covers folder that is kept.
+
+Opening a series whose chapters the server hasn't fetched yet (one you just bought, for example) asks the server to fetch its chapter list first.
+
 ## Spine styles
 
 Spines are drawn from each book's cover, with no extra images. Switch between the two styles on the wrist menu ("Spines: …"):

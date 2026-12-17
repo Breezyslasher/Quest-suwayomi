@@ -85,6 +85,31 @@ func recategorize(manga: Dictionary, category_ids: Array) -> void:
 	shelves = group_by_category(categories, mangas)
 
 
+## Is this series in the library (bought)?
+func owns(manga_id: int) -> bool:
+	for m in mangas:
+		if int(m.id) == manga_id:
+			return true
+	return false
+
+
+## A series was bought in a bookstore: put it on its category's shelf.
+## Returns the library's copy of it.
+func add_bought(manga: Dictionary, category_id: int) -> Dictionary:
+	for m in mangas:
+		if int(m.id) == int(manga.id):
+			return m
+	var copy := manga.duplicate(true)
+	copy.categories = [category_id] if category_id != 0 else []
+	copy.in_library = true
+	if int(copy.get("unread", 0)) == 0:
+		copy.unread = int(copy.get("chapter_count", 0))
+	mangas.append(copy)
+	mangas.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return str(a.title).naturalnocasecmp_to(str(b.title)) < 0)
+	shelves = group_by_category(categories, mangas)
+	return copy
+
+
 ## After reading: keep the shelf badge in step without a full reload.
 func set_unread(manga_id: int, unread: int) -> void:
 	for m in mangas:

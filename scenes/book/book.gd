@@ -9,6 +9,9 @@ extends Node3D
 
 enum State { SHELVED, HELD, FLOATING, RETURNING, DROPPED }
 
+## Taken into a hand (a bookstore fetches the blurb then).
+signal grabbed(book: Book)
+
 const BOOK_LAYER := 2
 ## Paper and board, kg per cubic metre: a slim volume weighs about 300 g.
 const DENSITY := 600.0
@@ -32,13 +35,22 @@ const TITLE_AREA := {
 }
 
 static var _fonts := {}
-## Set by the room: called with a book let go away from its slot; true if it
-## put the book on a bookcase.
-static var reshelve: Callable
+## Set by the rooms: each is called with a book let go away from its slot
+## (a bookcase taking it, a bookstore's register); the first to return true
+## has dealt with it.
+static var drop_handlers: Array[Callable] = []
 ## Let go faster than this (m/s) and a book is thrown, not put on a shelf.
 const PLACE_SPEED := 1.5
 
 var manga: Dictionary = {}
+## A bookstore's book: its cover isn't kept, there's no volume cover, and
+## opening it reads a sample.
+var for_sale := false
+## The blurb has arrived (a store lists books without one): the back cover
+## waits for it.
+var details_ready := true
+## Where a shelved book slides to when you point at it (local).
+var hover_offset := Vector3(0.035, 0, 0)
 var thickness := 0.025
 var state := State.SHELVED:
 	set(v):
@@ -204,7 +216,7 @@ func _apply_detail() -> void:
 		n.visible = front
 	for n in _back_parts:
 		n.visible = back
-	if back and _cover_settled and not _back_built:
+	if back and _cover_settled and not _back_built and details_ready:
 		_build_back()
 
 
@@ -254,7 +266,7 @@ func _quad(parent: Node3D, size: Vector2, pos: Vector3, mat: Material) -> MeshIn
 
 
 func _load_cover() -> void:
-	var c := await ImageCache.cover(str(manga.get("thumbnail", "")))
+	var c := await ImageCache.cover(str(manga.get("thumbnail", "")), not for_sale)
 	if not is_inside_tree():
 		return
 	_colors = c.colors
@@ -264,7 +276,8 @@ func _load_cover() -> void:
 		_set_spine_texture(c.texture)
 		_cover_url = str(manga.get("thumbnail", ""))
 	_apply_colors()
-	await _load_volume_cover()
+	if not for_sale:
+		await _load_volume_cover()
 	if not is_inside_tree():
 		return
 	# The front is final now: a back on show (row end, or next to a gap) can
@@ -444,15 +457,63 @@ func _on_chapter_read(_chapter_id: int) -> void:
 ## The back cover (design 2, "Solid Color"; see BackCover), built from the
 ## front cover the first time the book is reached for or picked up.
 func _build_back() -> void:
-	if _back_built:
+	if _back_built or not details_ready:
 		return
 	_back_built = true
 	var url := _cover_url
-	var tex := await BackCover.texture_for(self, manga, url)
+	var tex := await BackCover.texture_for(self, manga, url, not for_sale)
 	if tex == null or not is_inside_tree() or url != _cover_url:
 		return
 	_back_mat.albedo_texture = tex
 	_back_mat.albedo_color = Color.WHITE
+
+
+## A store book's details came in: the blurb, author and genres go on the
+## back cover.
+func set_details(m: Dictionary) -> void:
+	for k in ["description", "author", "artist", "genres", "status", "chapter_count"]:
+		if m.has(k) and not (str(m[k]).is_empty() or str(m[k]) == "0" or str(m[k]) == "[]"):
+			manga[k] = m[k]
+	details_ready = true
+	_back_built = false
+	if _back_parts[0].visible and _cover_settled:
+		_build_back()
+
+
+var _owned_tag: Node3D
+
+
+## The "In your library" sticker on a store book's front cover.
+func set_owned(on: bool) -> void:
+	manga["in_library"] = on
+	if on and _owned_tag == null:
+		_owned_tag = Node3D.new()
+		_owned_tag.name = "Owned"
+		_owned_tag.position = Vector3(-WIDTH * 0.18, HEIGHT * 0.4, thickness / 2.0 + 0.0006)
+		_owned_tag.rotation.z = 0.12
+		_closed.add_child(_owned_tag)
+		_quad(_owned_tag, Vector2(0.07, 0.022), Vector3.ZERO, Mats.glow(Color(0.95, 0.75, 0.2), 0.6))
+		var l := Mats.label(_owned_tag, "IN YOUR LIBRARY", 0.00011, Color(0.18, 0.1, 0.0), Vector3(0, 0, 0.0004), 64)
+		l.font = spine_font("edge_wrap")
+		_front_parts.append(_owned_tag)
+		_owned_tag.visible = _front_parts[0].visible
+	if _owned_tag != null:
+		_owned_tag.visible = on and _front_parts[0].visible
+		if not on:
+			_front_parts.erase(_owned_tag)
+			_owned_tag.queue_free()
+			_owned_tag = null
+
+
+func is_owned() -> bool:
+	return manga.get("in_library", false) == true
+
+
+func _exit_tree() -> void:
+	if _rigid != null and is_instance_valid(_rigid):
+		_rigid.queue_free()
+	if for_sale:
+		ImageCache.forget_cover(str(manga.get("thumbnail", "")))
 
 
 ## Descriptions copied from sources often carry markdown, link lists and
@@ -499,6 +560,7 @@ func grab(hand: Node3D, head_node: Node3D, by_spine: bool = true) -> void:
 	_set_full_detail(true)
 	_build_back()
 	_body.collision_layer = 0 if is_open else BOOK_LAYER
+	grabbed.emit(self)
 
 
 func open() -> void:
@@ -519,6 +581,7 @@ func open() -> void:
 	_closed.visible = false
 	_body.collision_layer = 0
 	_scale = Settings.reading_scale
+	_open.sample = for_sale and not is_owned()
 	_open.scale = Vector3.ONE * _scale * 0.4
 	create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).tween_property(_open, "scale", Vector3.ONE * _scale, 0.4)
 	_open.open(manga)
@@ -597,8 +660,10 @@ func drop() -> void:
 	if global_position.distance_to(home.origin) < SHELVE_DISTANCE:
 		return_to_shelf()
 		return
-	if reshelve.is_valid() and _hand_velocity.length() < PLACE_SPEED and reshelve.call(self):
-		return
+	if _hand_velocity.length() < PLACE_SPEED:
+		for handler in drop_handlers:
+			if handler.is_valid() and handler.call(self):
+				return
 	state = State.DROPPED
 	_rigid = RigidBody3D.new()
 	_rigid.name = name + "_Physics"
@@ -674,7 +739,7 @@ func _process(delta: float) -> void:
 			if not is_equal_approx(_hover_amount, target):
 				_hover_amount = move_toward(_hover_amount, target, delta * 6.0)
 				# Slide out towards the room (the spine side), like a finger tipping it.
-				global_transform = home.translated_local(Vector3(_hover_amount * 0.035, 0, 0))
+				global_transform = home.translated_local(hover_offset * _hover_amount)
 				if _hover_amount == 0.0 and not _hover:
 					_set_full_detail(false)
 		State.HELD:

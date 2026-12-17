@@ -1,0 +1,537 @@
+class_name BookStore
+extends Node3D
+## A bookstore: one of your Suwayomi sources as a shop you walk around.
+##
+##   Bestsellers wall .. the source's Popular list, face-out on ledges
+##   New Arrivals ...... its Latest list, lying cover-up on a table
+##   Restock ........... next lot of books (pages are fetched as needed)
+##   Register .......... put a book down on the counter to buy it: pick a
+##                       category and it's on your shelves at home
+##
+## Pick a book up to see its back cover (the blurb is fetched as you take
+## it); open it to read a sample of the first chapter. Every store shares
+## this layout, with its name over the back wall. Origin at floor centre;
+## you come in at the front (+Z) facing the bestsellers (-Z).
+
+signal home_pressed
+signal stores_pressed
+## A series was bought: its library copy (with the category chosen).
+signal bought(manga: Dictionary)
+
+const ROOM_W := 9.0
+const ROOM_D := 9.0
+const WALL_H := 3.2
+const WALL_COLS := 14
+const WALL_ROWS := 4
+const WALL_PITCH := 0.19
+const LEDGES := [0.7, 1.06, 1.42, 1.78]
+const TABLE_COLS := 6
+const TABLE_ROWS := 3
+const TABLE_POS := Vector3(-1.7, 0, -0.6)
+const TABLE_TOP := 0.8
+const COUNTER_POS := Vector3(2.9, 0, -0.4)
+const COUNTER_TOP := 1.0
+## Books lean back against the wall this much (radians).
+const LEAN := 0.14
+
+## Fetches a page of a store: (source_id, kind, page) -> {mangas, has_next,
+## error}. Tests swap these for their own.
+var fetch_page: Callable = Api.fetch_store_page
+## (manga_id) -> {manga, error}
+var fetch_details: Callable = Api.fetch_details
+## (manga_id, category_id) -> error ("" when bought)
+var buy_on_server: Callable = Api.buy
+
+var source: Dictionary = {}
+var books_root: Node3D
+## "POPULAR" / "LATEST" -> {buffer, offset, page, has_next, books, slots,
+## status: Label3D, busy}
+var shelves := {}
+var _name_sign: Label3D
+var _lang_sign: Label3D
+var _register_note: Label3D
+var _counter: Node3D
+var _checkout: Node3D
+var _checkout_title: Label3D
+var _checkout_status: Label3D
+var _checkout_buttons: Node3D
+## The book on the counter, and where it came from.
+var _pending: Book
+var _pending_home: Transform3D
+var _visit := 0
+var _note_tween: Tween
+
+
+func _ready() -> void:
+	books_root = Node3D.new()
+	books_root.name = "Books"
+	add_child(books_root)
+	_build_room()
+	_build_wall()
+	_build_table()
+	_build_counter()
+	_build_exit()
+	Book.drop_handlers.append(try_checkout)
+	visible = false
+
+
+func _exit_tree() -> void:
+	Book.drop_handlers.erase(try_checkout)
+
+
+## Where you stand coming in.
+func entrance() -> Transform3D:
+	return global_transform * Transform3D(Basis.IDENTITY, Vector3(0, 0, ROOM_D / 2.0 - 1.4))
+
+
+## Open this store: its sign goes up and the shelves fill from the source.
+func open_source(src: Dictionary) -> void:
+	clear()
+	_visit += 1
+	source = src
+	visible = true
+	var name_text := str(src.get("name", "Bookstore"))
+	var lang := str(src.get("lang", ""))
+	# "MangaDex (EN)" -> sign "MangaDex", the language underneath.
+	var paren := name_text.find(" (")
+	if paren > 0:
+		name_text = name_text.left(paren)
+	_name_sign.text = name_text.to_upper()
+	var font := _name_sign.font
+	var w := font.get_string_size(_name_sign.text, HORIZONTAL_ALIGNMENT_LEFT, -1, _name_sign.font_size).x
+	_name_sign.pixel_size = minf(0.0032, (ROOM_W - 2.0) / maxf(1.0, w))
+	_lang_sign.text = "BOOKS · %s" % lang.to_upper() if not lang.is_empty() and lang != "all" else "BOOKS"
+	for kind in shelves:
+		var sh: Dictionary = shelves[kind]
+		sh.busy = false
+		sh.buffer = []
+		sh.offset = 0
+		sh.page = 0
+		sh.has_next = true
+	var latest: Dictionary = shelves.LATEST
+	if not bool(src.get("latest", true)):
+		latest.has_next = false
+		latest.status.text = "This store doesn't keep a New Arrivals list."
+		latest.restock.visible = false
+	else:
+		latest.restock.visible = true
+		restock("LATEST", true)
+	restock("POPULAR", true)
+
+
+## Close up: the books go (they were only borrowed from the source).
+func clear() -> void:
+	_close_checkout()
+	for kind in shelves:
+		shelves[kind].books = []
+	for n in books_root.get_children():
+		n.queue_free()  # books, and any lying about (with their physics)
+	visible = false
+
+
+## Put the next lot of books out (or the first, `from_top`). Fetches more
+## pages from the source as needed; after the last one it starts over.
+func restock(kind: String, from_top := false) -> void:
+	var sh: Dictionary = shelves[kind]
+	if sh.busy:
+		return
+	sh.busy = true
+	var visit := _visit
+	var cap: int = (sh.slots as Array).size()
+	var start: int = 0 if from_top else int(sh.offset) + cap
+	if not from_top and (sh.books as Array).is_empty():
+		start = int(sh.offset)  # nothing out yet (it failed): try again
+	sh.status.text = "Restocking..." if not from_top else "Stocking the shelves..."
+	var err := ""
+	while (sh.buffer as Array).size() < start + cap and sh.has_next:
+		var res: Dictionary = await fetch_page.call(str(source.get("id", "")), kind, int(sh.page) + 1)
+		if visit != _visit:
+			return  # left the store meanwhile
+		if not res.error.is_empty():
+			err = res.error
+			break
+		sh.page = int(sh.page) + 1
+		sh.has_next = bool(res.has_next) and not (res.mangas as Array).is_empty()
+		var seen := {}
+		for m in sh.buffer:
+			seen[int(m.id)] = true
+		for m in res.mangas:
+			if not seen.has(int(m.id)):
+				seen[int(m.id)] = true
+				sh.buffer.append(m)
+	sh.busy = false
+	var buffer: Array = sh.buffer
+	if start >= buffer.size():
+		if not err.is_empty() or buffer.is_empty():
+			sh.status.text = "Couldn't get books: %s" % err if not err.is_empty() else "Nothing on sale here."
+			return
+		start = 0  # the end of the list: back to the top sellers
+	sh.offset = start
+	_lay_out(kind, buffer.slice(start, start + cap))
+	var last_page: bool = not sh.has_next and start + cap >= buffer.size()
+	sh.status.text = "%d-%d%s%s" % [start + 1, start + mini(cap, buffer.size() - start),
+		" of %d" % buffer.size() if not sh.has_next else "",
+		"  ·  Restock starts over" if last_page else ""]
+	if not err.is_empty():
+		sh.status.text += "  (couldn't get more: %s)" % err
+
+
+func _lay_out(kind: String, mangas: Array) -> void:
+	var sh: Dictionary = shelves[kind]
+	for b in sh.books:
+		if is_instance_valid(b):
+			if b == _pending:
+				_close_checkout()
+			b.queue_free()
+	sh.books = []
+	for i in mangas.size():
+		var m: Dictionary = (mangas[i] as Dictionary).duplicate(true)
+		var book := Book.new()
+		book.for_sale = true
+		book.details_ready = not str(m.get("description", "")).is_empty()
+		book.hover_offset = Vector3(0, 0, 0.03)  # tips towards you
+		book.setup(m, global_transform * (sh.slots[i] as Transform3D), {"front": true, "back": false})
+		book.grabbed.connect(_on_grabbed)
+		books_root.add_child(book)
+		if bool(m.get("in_library", false)) or Library.owns(int(m.id)):
+			book.set_owned(true)
+		sh.books.append(book)
+
+
+## Taking a book: fetch its blurb for the back cover (once).
+func _on_grabbed(book: Book) -> void:
+	if book.details_ready or book.has_meta("details_asked"):
+		return
+	book.set_meta("details_asked", true)
+	var res: Dictionary = await fetch_details.call(int(book.manga.id))
+	if not is_instance_valid(book) or not book.is_inside_tree():
+		return
+	if not res.error.is_empty():
+		book.remove_meta("details_asked")
+		Diag.log("store: no details for '%s': %s" % [book.manga.get("title", ""), res.error])
+		book.set_details({"description": "(No description from this store.)"})
+		return
+	book.set_details(res.manga)
+	if bool(res.manga.get("in_library", false)):
+		book.set_owned(true)
+
+
+# ------------------------------------------------------------------ checkout
+
+## The register: a store book put down on the counter is offered for sale.
+func on_counter(global_point: Vector3) -> bool:
+	var l := _counter.to_local(global_point)
+	return absf(l.x) < 0.55 and l.y > COUNTER_TOP - 0.25 and l.y < COUNTER_TOP + 0.7 and absf(l.z) < 1.0
+
+
+func try_checkout(book: Book) -> bool:
+	if not visible or not book.for_sale or not on_counter(book.global_position):
+		return false
+	if book.is_owned() or Library.owns(int(book.manga.id)):
+		book.set_owned(true)
+		_note("Already in your library")
+		book.return_to_shelf()
+		return true
+	if _pending != null and is_instance_valid(_pending) and _pending != book:
+		_restore_pending()
+	_pending = book
+	_pending_home = book.home
+	# Lay it on the counter mat while you choose.
+	book.home = _counter.global_transform * Transform3D(Basis(Vector3(0, 0, 1), Vector3(1, 0, 0), Vector3(0, 1, 0)), Vector3(0.05, COUNTER_TOP + 0.03 + book.thickness / 2.0, 0.35))
+	book.return_to_shelf()
+	_open_checkout(book)
+	return true
+
+
+func _open_checkout(book: Book) -> void:
+	_checkout.visible = true
+	_checkout_title.text = str(book.manga.get("title", ""))
+	_checkout_status.text = "Buy it? Choose the shelf it goes on at home."
+	for c in _checkout_buttons.get_children():
+		c.queue_free()
+	var choices: Array = []
+	var cats: Array = Library.categories.duplicate()
+	cats.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return int(a.get("order", 0)) < int(b.get("order", 0)))
+	for c in cats:
+		if int(c.id) != 0:
+			choices.append({"id": int(c.id), "name": str(c.name)})
+	choices.append({"id": 0, "name": "No category (Library)"})
+	var bw := Vector2(0.27, 0.05)
+	var shown := mini(choices.size(), 10)
+	for i in shown:
+		var c: Dictionary = choices[i]
+		var b := UIButton.make(_checkout_buttons, c.name, bw, Vector3((i % 2 - 0.5) * 0.29, -0.03 - (i / 2) * 0.06, 0), Color(0.2, 0.4, 0.3))
+		b.pressed.connect(_buy.bind(book, int(c.id), str(c.name)))
+	var y := -0.03 - ceili(shown / 2.0) * 0.06
+	var cancel := UIButton.make(_checkout_buttons, "Put it back", Vector2(0.2, 0.045), Vector3(0, y, 0), Color(0.35, 0.25, 0.25))
+	cancel.pressed.connect(_restore_pending)
+
+
+func _buy(book: Book, category_id: int, category_name: String) -> void:
+	if not is_instance_valid(book) or _checkout_buttons.get_child_count() == 0:
+		return
+	for c in _checkout_buttons.get_children():
+		c.queue_free()
+	_checkout_status.text = "Adding it to your library..."
+	var err: String = await buy_on_server.call(int(book.manga.id), category_id)
+	if not is_instance_valid(book) or book != _pending:
+		return
+	if not err.is_empty():
+		_checkout_status.text = "Couldn't buy it: %s" % err
+		_open_checkout_retry(book)
+		return
+	var copy := Library.add_bought(book.manga, category_id)
+	book.set_owned(true)
+	bought.emit(copy)
+	_note("Bought! It's on %s at home" % ("your Library shelf" if category_id == 0 else category_name))
+	_checkout_status.text = "Bought! It's waiting on your shelves at home."
+	await get_tree().create_timer(1.5).timeout
+	if book == _pending:
+		_restore_pending()
+
+
+func _open_checkout_retry(book: Book) -> void:
+	var status := _checkout_status.text
+	_open_checkout(book)
+	_checkout_status.text = status
+
+
+## The book on the counter goes back where it was, and the till closes.
+func _restore_pending() -> void:
+	var book := _pending
+	_close_checkout()
+	if book != null and is_instance_valid(book):
+		book.home = _pending_home
+		if book.state == Book.State.SHELVED or book.state == Book.State.RETURNING:
+			book.return_to_shelf()
+
+
+func _close_checkout() -> void:
+	_pending = null
+	if _checkout != null:
+		_checkout.visible = false
+		for c in _checkout_buttons.get_children():
+			c.queue_free()
+
+
+func _note(text: String) -> void:
+	_register_note.text = text
+	_register_note.modulate.a = 1.0
+	if _note_tween != null:
+		_note_tween.kill()
+	_note_tween = create_tween()
+	_note_tween.tween_interval(3.0)
+	_note_tween.tween_property(_register_note, "modulate:a", 0.0, 0.6)
+
+
+# --------------------------------------------------------------------- room
+
+func _build_room() -> void:
+	var w := ROOM_W
+	var d := ROOM_D
+	var floor_mat := Mats.wood(Color(0.62, 0.48, 0.32), Vector3(5, 5, 5))
+	Mats.box(self, Vector3(w, 0.1, d), Vector3(0, -0.05, 0), floor_mat)
+	Mats.collider(self, Vector3(w, 0.1, d), Vector3(0, -0.05, 0), 1)
+	var wall := Mats.lit(Color(0.86, 0.83, 0.74), 0.95)
+	var trim := Mats.lit(Color(0.16, 0.32, 0.27), 0.7)
+	for spec in [
+		[Vector3(w, WALL_H, 0.1), Vector3(0, WALL_H / 2.0, -d / 2.0 - 0.05)],
+		[Vector3(w, WALL_H, 0.1), Vector3(0, WALL_H / 2.0, d / 2.0 + 0.05)],
+		[Vector3(0.1, WALL_H, d), Vector3(-w / 2.0 - 0.05, WALL_H / 2.0, 0)],
+		[Vector3(0.1, WALL_H, d), Vector3(w / 2.0 + 0.05, WALL_H / 2.0, 0)],
+	]:
+		Mats.box(self, spec[0], spec[1], wall)
+		Mats.collider(self, spec[0], spec[1], 1)
+		# A green band along the bottom, shop-style.
+		var low: Vector3 = spec[0]
+		low.y = 0.5
+		var lp: Vector3 = spec[1]
+		lp.y = 0.25
+		if low.x < 0.2:
+			low.x += 0.02
+		else:
+			low.z += 0.02
+		Mats.box(self, low, lp, trim)
+	Mats.box(self, Vector3(w, 0.1, d), Vector3(0, WALL_H + 0.05, 0), Mats.lit(Color(0.92, 0.9, 0.85), 1.0))
+	var panel_glow := Mats.glow(Color(1.0, 0.95, 0.85), 1.8)
+	for lx in [-w / 4.0, w / 4.0]:
+		for lz in [-d / 4.0, d / 4.0]:
+			Mats.box(self, Vector3(1.2, 0.03, 0.4), Vector3(lx, WALL_H - 0.02, lz), panel_glow)
+			var light := OmniLight3D.new()
+			light.position = Vector3(lx, WALL_H - 0.3, lz)
+			light.light_color = Color(1.0, 0.94, 0.85)
+			light.light_energy = 1.2
+			light.omni_range = w * 0.7
+			light.omni_attenuation = 1.0
+			add_child(light)
+	# A rug, and plants in the corners.
+	Mats.box(self, Vector3(3.6, 0.01, 2.6), Vector3(0, 0.005, 0.6), Mats.lit(Color(0.2, 0.33, 0.3), 1.0))
+	var pot := Mats.lit(Color(0.62, 0.35, 0.22), 0.8)
+	var leaves := Mats.lit(Color(0.2, 0.45, 0.22), 0.9)
+	for c in [Vector3(-w / 2.0 + 0.45, 0, -d / 2.0 + 0.45), Vector3(w / 2.0 - 0.45, 0, -d / 2.0 + 0.45), Vector3(-w / 2.0 + 0.45, 0, d / 2.0 - 0.45)]:
+		Mats.box(self, Vector3(0.36, 0.42, 0.36), c + Vector3(0, 0.21, 0), pot)
+		var bush := MeshInstance3D.new()
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.38
+		sphere.height = 0.9
+		bush.mesh = sphere
+		bush.material_override = leaves
+		bush.position = c + Vector3(0, 0.82, 0)
+		add_child(bush)
+	# The entrance: glass doors in the front wall.
+	var frame := Mats.lit(Color(0.16, 0.32, 0.27), 0.5)
+	Mats.box(self, Vector3(1.9, 2.3, 0.06), Vector3(0, 1.15, d / 2.0 - 0.02), frame)
+	var glass := Mats.lit(Color(0.55, 0.7, 0.75), 0.1, 0.3)
+	Mats.box(self, Vector3(0.85, 2.15, 0.02), Vector3(-0.44, 1.1, d / 2.0 - 0.06), glass)
+	Mats.box(self, Vector3(0.85, 2.15, 0.02), Vector3(0.44, 1.1, d / 2.0 - 0.06), glass)
+
+	# The store's name over the back wall.
+	var sign_board := Mats.box(self, Vector3(ROOM_W - 1.2, 0.62, 0.06), Vector3(0, 2.72, -d / 2.0 + 0.04), Mats.lit(Color(0.12, 0.26, 0.22), 0.6))
+	sign_board.name = "SignBoard"
+	_name_sign = Mats.label(self, "", 0.0032, Color(1.0, 0.93, 0.75), Vector3(0, 2.8, -d / 2.0 + 0.08), 128)
+	_name_sign.font = Book.spine_font("edge_wrap")
+	_name_sign.name = "StoreName"
+	_lang_sign = Mats.label(self, "", 0.0011, Color(0.85, 0.9, 0.85), Vector3(0, 2.49, -d / 2.0 + 0.08), 64)
+	_lang_sign.font = Book.spine_font("edge_wrap")
+
+
+func _make_shelf(kind: String, slots: Array, restock_parent: Node3D, restock_pos: Vector3, button_size: Vector2, status_pos: Vector3, title: String) -> void:
+	var b := UIButton.make(restock_parent, "Restock " + title, button_size, restock_pos, Color(0.18, 0.36, 0.3))
+	b.pressed.connect(func() -> void: restock(kind))
+	var status := Mats.label(restock_parent, "", 0.0006, Color(0.85, 0.88, 0.8), status_pos, 48)
+	shelves[kind] = {"buffer": [], "offset": 0, "page": 0, "has_next": true, "books": [], "slots": slots, "status": status, "busy": false, "restock": b}
+
+
+## Bestsellers: face-out on ledges across the back wall.
+func _build_wall() -> void:
+	var z := -ROOM_D / 2.0
+	var width := WALL_COLS * WALL_PITCH + 0.16
+	var wood := Mats.wood(Color(0.45, 0.3, 0.18), Vector3(3, 3, 3))
+	Mats.box(self, Vector3(width, 1.5, 0.03), Vector3(0, 1.33, z + 0.015), Mats.lit(Color(0.2, 0.36, 0.3), 0.8))
+	for ly in LEDGES:
+		Mats.box(self, Vector3(width, 0.025, 0.1), Vector3(0, ly - 0.0125, z + 0.05), wood)
+		Mats.box(self, Vector3(width, 0.03, 0.01), Vector3(0, ly + 0.003, z + 0.105), wood)
+		Mats.collider(self, Vector3(width, 0.025, 0.1), Vector3(0, ly - 0.0125, z + 0.05), 1)
+	var title := Mats.label(self, "BESTSELLERS", 0.0014, Color(0.98, 0.85, 0.45), Vector3(0, 2.2, z + 0.05), 96)
+	title.font = Book.spine_font("edge_wrap")
+	var slots: Array = []
+	var lean := Basis(Vector3.RIGHT, -LEAN)
+	for row in WALL_ROWS:
+		var ly: float = LEDGES[WALL_ROWS - 1 - row]
+		for col in WALL_COLS:
+			var x := (col - (WALL_COLS - 1) / 2.0) * WALL_PITCH
+			# The foot of the book against the ledge's lip, the top against the wall.
+			var centre := Vector3(x, ly + Book.HEIGHT / 2.0 * cos(LEAN) + 0.002, z + 0.085 - Book.HEIGHT / 2.0 * sin(LEAN))
+			slots.append(Transform3D(lean, centre))
+	_make_shelf("POPULAR", slots, self, Vector3(-0.3, 0.42, z + 0.04), Vector2(0.44, 0.1), Vector3(0.0, 0.42, z + 0.05), "bestsellers")
+	(shelves.POPULAR.status as Label3D).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
+	(shelves.POPULAR.status as Label3D).modulate = Color(0.25, 0.22, 0.2)
+	(shelves.POPULAR.status as Label3D).outline_size = 0
+	(shelves.POPULAR.status as Label3D).pixel_size = 0.0009
+
+
+## New Arrivals: lying cover-up on a table.
+func _build_table() -> void:
+	var table := Node3D.new()
+	table.name = "NewArrivals"
+	table.position = TABLE_POS
+	add_child(table)
+	var size := Vector2(TABLE_COLS * 0.165 + 0.16, TABLE_ROWS * 0.22 + 0.2)
+	var wood := Mats.wood(Color(0.4, 0.26, 0.15), Vector3(3, 3, 3))
+	Mats.box(table, Vector3(size.x, 0.05, size.y), Vector3(0, TABLE_TOP - 0.025, 0), wood)
+	Mats.collider(table, Vector3(size.x, 0.05, size.y), Vector3(0, TABLE_TOP - 0.025, 0), 1)
+	for sx in [-1, 1]:
+		for sz in [-1, 1]:
+			Mats.box(table, Vector3(0.06, TABLE_TOP - 0.05, 0.06), Vector3(sx * (size.x / 2.0 - 0.06), (TABLE_TOP - 0.05) / 2.0, sz * (size.y / 2.0 - 0.06)), wood)
+	# A standing card at the far edge.
+	var card := Node3D.new()
+	card.position = Vector3(0, TABLE_TOP + 0.13, -size.y / 2.0 + 0.02)
+	card.rotation.x = -0.15
+	table.add_child(card)
+	Mats.box(card, Vector3(0.62, 0.24, 0.015), Vector3(0, 0, -0.01), Mats.lit(Color(0.16, 0.32, 0.27), 0.6))
+	var title := Mats.label(card, "NEW ARRIVALS", 0.0007, Color(1.0, 0.93, 0.75), Vector3(0, 0.065, 0.0), 96)
+	title.font = Book.spine_font("edge_wrap")
+	var slots: Array = []
+	# Cover up, the top of the book away from you.
+	var flat := Basis(Vector3(1, 0, 0), Vector3(0, 0, -1), Vector3(0, 1, 0))
+	for row in TABLE_ROWS:
+		for col in TABLE_COLS:
+			var x := (col - (TABLE_COLS - 1) / 2.0) * 0.165
+			var zz := (row - (TABLE_ROWS - 1) / 2.0) * 0.22 + 0.02
+			slots.append(Transform3D(flat, TABLE_POS + Vector3(x, TABLE_TOP + 0.013, zz)))
+	_make_shelf("LATEST", slots, card, Vector3(0, -0.012, 0.002), Vector2(0.34, 0.06), Vector3(0, -0.08, 0.0), "new arrivals")
+	(shelves.LATEST.status as Label3D).pixel_size = 0.00045
+	(shelves.LATEST.status as Label3D).width = 0.6 / 0.00045
+	(shelves.LATEST.status as Label3D).autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+
+
+## The register: a counter on the right with a till and a sign.
+func _build_counter() -> void:
+	_counter = Node3D.new()
+	_counter.name = "Register"
+	_counter.position = COUNTER_POS
+	add_child(_counter)
+	var wood := Mats.wood(Color(0.36, 0.22, 0.12), Vector3(3, 3, 3))
+	Mats.box(_counter, Vector3(0.7, COUNTER_TOP, 2.0), Vector3(0, COUNTER_TOP / 2.0, 0), wood)
+	Mats.box(_counter, Vector3(0.76, 0.04, 2.06), Vector3(0, COUNTER_TOP + 0.02, 0), Mats.lit(Color(0.16, 0.32, 0.27), 0.5))
+	Mats.collider(_counter, Vector3(0.76, COUNTER_TOP + 0.04, 2.06), Vector3(0, (COUNTER_TOP + 0.04) / 2.0, 0), 1)
+	# Mat where a book goes to be bought.
+	Mats.box(_counter, Vector3(0.4, 0.004, 0.5), Vector3(0.05, COUNTER_TOP + 0.042, 0.35), Mats.glow(Color(0.95, 0.7, 0.3), 0.5))
+	# The till.
+	var till := Mats.lit(Color(0.15, 0.15, 0.17), 0.4, 0.3)
+	Mats.box(_counter, Vector3(0.36, 0.14, 0.34), Vector3(0.05, COUNTER_TOP + 0.11, -0.45), till)
+	var screen := Node3D.new()
+	screen.position = Vector3(0.12, COUNTER_TOP + 0.27, -0.45)
+	screen.rotation = Vector3(0, -PI / 2.0, 0)
+	_counter.add_child(screen)
+	Mats.box(screen, Vector3(0.26, 0.16, 0.03), Vector3.ZERO, till)
+	Mats.box(screen, Vector3(0.22, 0.12, 0.002), Vector3(0, 0, 0.016), Mats.glow(Color(0.3, 0.85, 0.6), 0.6))
+	# Sign over it, facing into the store.
+	var sign := Node3D.new()
+	sign.position = Vector3(0.1, 2.15, 0)
+	sign.rotation.y = -PI / 2.0
+	_counter.add_child(sign)
+	Mats.box(sign, Vector3(1.3, 0.34, 0.04), Vector3(0, 0, -0.02), Mats.lit(Color(0.16, 0.32, 0.27), 0.6))
+	var t := Mats.label(sign, "CHECKOUT", 0.0011, Color(1.0, 0.93, 0.75), Vector3(0, 0.04, 0.002), 96)
+	t.font = Book.spine_font("edge_wrap")
+	Mats.label(sign, "Put a book down on the counter to buy it", 0.00045, Color(0.85, 0.9, 0.85), Vector3(0, -0.1, 0.002), 48)
+	_register_note = Mats.label(sign, "", 0.0006, Color(1.0, 0.85, 0.45), Vector3(0, -0.26, 0.04), 48)
+	_register_note.modulate.a = 0.0
+
+	# The till's panel: shown above the counter while you choose.
+	_checkout = Node3D.new()
+	_checkout.name = "Checkout"
+	_checkout.position = Vector3(-0.2, COUNTER_TOP + 0.62, 0.15)
+	_checkout.rotation = Vector3(0, -PI / 2.0, 0)
+	_counter.add_child(_checkout)
+	Mats.box(_checkout, Vector3(0.66, 0.5, 0.02), Vector3(0, -0.12, -0.012), Mats.lit(Color(0.09, 0.1, 0.14), 0.6))
+	Mats.box(_checkout, Vector3(0.66, 0.006, 0.022), Vector3(0, 0.13, -0.01), Mats.glow(Color(0.35, 0.75, 0.6), 1.5))
+	_checkout_title = Mats.label(_checkout, "", 0.0006, Color(0.98, 0.95, 0.85), Vector3(0, 0.095, 0), 48)
+	_checkout_title.width = 0.6 / 0.0006
+	_checkout_title.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_checkout_status = Mats.label(_checkout, "", 0.00042, Color(0.75, 0.8, 0.9), Vector3(0, 0.035, 0), 40)
+	_checkout_status.width = 0.6 / 0.00042
+	_checkout_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_checkout_buttons = Node3D.new()
+	_checkout.add_child(_checkout_buttons)
+	_checkout.visible = false
+
+
+## By the door: back home, or on to another store.
+func _build_exit() -> void:
+	var stand := Node3D.new()
+	stand.name = "Exit"
+	stand.position = Vector3(-1.3, 0, ROOM_D / 2.0 - 2.3)
+	stand.rotation.y = deg_to_rad(35)
+	add_child(stand)
+	var post := Mats.lit(Color(0.16, 0.32, 0.27), 0.5)
+	Mats.box(stand, Vector3(0.05, 1.1, 0.05), Vector3(0, 0.55, -0.03), post)
+	var panel := Node3D.new()
+	panel.position = Vector3(0, 1.15, 0)
+	panel.rotation.x = -0.35
+	stand.add_child(panel)
+	Mats.box(panel, Vector3(0.36, 0.2, 0.02), Vector3(0, 0, -0.012), Mats.lit(Color(0.09, 0.1, 0.14), 0.6))
+	var home := UIButton.make(panel, "Back to my library", Vector2(0.32, 0.06), Vector3(0, 0.04, 0), Color(0.42, 0.3, 0.22))
+	home.pressed.connect(func() -> void: home_pressed.emit())
+	var other := UIButton.make(panel, "Other stores", Vector2(0.32, 0.06), Vector3(0, -0.045, 0), Color(0.18, 0.3, 0.28))
+	other.pressed.connect(func() -> void: stores_pressed.emit())

@@ -34,13 +34,38 @@ func _ready() -> void:
 	env.background_color = Color(0.02, 0.02, 0.03)
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
-	Book.reshelve = try_reshelve
+	Book.drop_handlers.append(try_reshelve)
 	_env.environment = env
 	add_child(_env)
 	books_root = Node3D.new()
 	books_root.name = "Books"
 	add_child(books_root)
 	build([])
+
+
+func _exit_tree() -> void:
+	Book.drop_handlers.erase(try_reshelve)
+
+
+## A series just bought: onto the end of its category's bookcase, or the room
+## is laid out again when that bookcase is full or doesn't exist yet.
+func add_book(m: Dictionary) -> void:
+	var cat := int(m.categories[0]) if not (m.categories as Array).is_empty() else 0
+	for bc: Bookcase in cases:
+		if bc.category_id == cat and bc.has_room_for(m):
+			bc.mangas.append(m)
+			var slots := bc.slots()
+			var slot: Array = slots[bc.mangas.size() - 1]
+			var book := Book.new()
+			book.setup(m, slot[1], slot[2])
+			book.shelf_case = bc
+			bc.books.append(book)
+			books_root.add_child(book)
+			_reslot(bc)
+			bc.update_count()
+			bc.flash("New: %s" % str(m.get("title", "")))
+			return
+	build(Library.shelves)
 
 
 ## Rebuild the room around these shelves ([{name, mangas}]).

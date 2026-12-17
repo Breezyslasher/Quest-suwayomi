@@ -27,6 +27,32 @@ const mangas = allTitles.map((title, i) => ({
   unreadCount: i % 4, chapters: { totalCount: 3 + i * 4 }, categories: { nodes: i % 3 === 0 ? [] : [{ id: (i % 3) }] },
   trackRecords: { nodes: i === 0 ? [{ trackerId: 2, remoteId: 118586, title: 'Sousou no Frieren' }, { trackerId: 7, remoteId: 66789011, title: 'Frieren' }] : [] }, firstUnreadChapter: i === 0 ? { chapterNumber: 61 } : null, source: { name: i === 1 ? 'MangaDex' : 'Mock' }, url: i === 1 ? '/manga/b0b721ff-c388-4486-aa0f-c2b0bb321512' : `/m/${i}`,
 }));
+// Bookstores: each source sells its own made-up series (ids from 1000 up);
+// series 1 is on sale at Mock Books too, so it shows as already owned.
+const sources = [
+  { id: '1001', name: 'mockbooks', displayName: 'Mock Books (EN)', lang: 'en', isNsfw: false, supportsLatest: true },
+  { id: '2002', name: 'oldpaper', displayName: 'Old Paper (EN)', lang: 'en', isNsfw: false, supportsLatest: false },
+  { id: '3003', name: 'afterdark', displayName: 'After Dark (EN)', lang: 'en', isNsfw: true, supportsLatest: true },
+];
+const words = ['Crimson', 'Silent', 'Clockwork', 'Velvet', 'Hollow', 'Golden', 'Paper', 'Winter', 'Lantern', 'Tide'];
+const nouns = ['Knight', 'Garden', 'Archive', 'Fox', 'Station', 'Witch', 'Harbor', 'Engine', 'Sword', 'Café'];
+const storeManga = new Map();
+function storeBook(src, n) {
+  const id = Number(src) + n;
+  if (!storeManga.has(id)) {
+    const title = `${words[n % 10]} ${nouns[Math.floor(n / 10) % 10]}`;
+    storeManga.set(id, { id, title, thumbnailUrl: `/api/v1/manga/${id}/thumbnail`, inLibrary: false, initialized: false,
+      description: '', author: null, artist: null, genre: [], status: 'UNKNOWN', url: `/s/${id}`, source: { name: src }, categories: { nodes: [] } });
+  }
+  return storeManga.get(id);
+}
+function storePage(src, type, page) {
+  const per = 20; const total = type === 'LATEST' ? 12 : 50;
+  const start = (page - 1) * per; const list = [];
+  for (let n = start; n < Math.min(total, start + per); n++) list.push(n === 0 && src === '1001' && type === 'POPULAR' ? mangas[0] : storeBook(src, n + (type === 'LATEST' ? 100 : 1)));
+  return { hasNextPage: start + per < total, mangas: list.map((m) => ({ ...m, inLibrary: m.inLibrary ?? true })) };
+}
+const anyManga = (id) => mangas.find((x) => x.id === id) || storeManga.get(id);
 const chaptersFor = (mid) => [1, 2, 3].map((n) => ({ id: mid * 100 + n, name: `Chapter ${n}`, chapterNumber: n, sourceOrder: n, pageCount: 5, isRead: n === 1, lastPageRead: n === 2 ? 2 : 0 }));
 export const calls = [];
 http.createServer(async (req, res) => {
@@ -37,11 +63,28 @@ http.createServer(async (req, res) => {
   if (req.url === '/api/graphql' && req.method === 'POST') {
     const q = JSON.parse(body); const v = q.variables || {}; let data;
     if (q.query.includes('aboutServer')) data = { aboutServer: { name: 'Suwayomi-Server', version: 'v2.0-mock' } };
+    else if (q.query.includes('sources {')) data = { sources: { nodes: sources } };
+    else if (q.query.includes('fetchSourceManga')) {
+      const i = v.input || {};
+      if (!sources.some((x) => x.id === String(i.source))) { res.writeHead(200); return res.end(JSON.stringify({ errors: [{ message: 'No source' }] })); }
+      data = { fetchSourceManga: storePage(String(i.source), i.type, i.page || 1) };
+    }
+    else if (q.query.includes('fetchManga(')) {
+      const m = anyManga(v.id);
+      if (m && !m.description) { m.description = `${m.title}: a store sample. A quiet town, a strange visitor, and a promise kept for a hundred years.`; m.author = 'Store Author'; m.genre = ['Mystery', 'Slice of Life']; m.status = 'ONGOING'; m.initialized = true; }
+      data = { fetchManga: { manga: m ? { ...m, inLibrary: m.inLibrary ?? true } : null } };
+    }
+    else if (q.query.includes('updateManga(')) {
+      const m = anyManga(v.id);
+      if (m && m.inLibrary === false) { m.inLibrary = true; m.unreadCount = 3; m.chapters = { totalCount: 3 }; m.trackRecords = { nodes: [] }; mangas.push(m); }
+      data = { updateManga: { manga: { id: v.id, inLibrary: true } } };
+    }
+    else if (q.query.includes('fetchChapters(')) data = { fetchChapters: { chapters: chaptersFor(v.id).map((c) => ({ id: c.id })) } };
     else if (q.query.includes('inLibrary')) data = { categories: { nodes: [{ id: 0, name: 'Default', order: 0 }, { id: 1, name: 'Reading', order: 1 }, { id: 2, name: 'Favorites', order: 2 }, { id: 3, name: 'Empty', order: 3 }] }, mangas: { nodes: mangas } };
     else if (q.query.includes('chapters(')) data = { chapters: { nodes: chaptersFor(v.mangaId) } };
     else if (q.query.includes('fetchChapterPages')) { const ch = v.chapterId; data = { fetchChapterPages: { pages: [0, 1, 2, 3, 4].map((i) => `/api/v1/manga/${Math.floor(ch / 100)}/chapter/${ch % 100}/page/${i}`) } }; }
     else if (q.query.includes('updateMangaCategories')) {
-      const m = mangas.find((x) => x.id === v.id);
+      const m = anyManga(v.id);
       let ids = v.clear ? [] : m.categories.nodes.map((c) => c.id);
       ids = ids.filter((id) => !(v.remove || []).includes(id));
       for (const id of v.add || []) if (!ids.includes(id)) ids.push(id);

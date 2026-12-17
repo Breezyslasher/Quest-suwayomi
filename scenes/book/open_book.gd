@@ -18,6 +18,8 @@ var page_w := 0.13
 var page_h := 0.19
 var board_color := Color(0.2, 0.2, 0.25)
 var manga: Dictionary = {}
+## A bookstore sample: the first chapter only, and nothing is saved.
+var sample := false
 
 var chapters: Array = []
 var ch_idx := 0
@@ -147,8 +149,19 @@ func _begin() -> void:
 		return
 	chapters = res.chapters
 	if chapters.is_empty():
-		_set_status("No chapters yet. Fetch them in Suwayomi first.")
-		_started = false
+		# New to the server (just bought, or a store sample): have it ask the
+		# source for the chapter list.
+		_set_status("Fetching the chapter list...")
+		var err := await Api.fetch_source_chapters(int(manga.id))
+		if err.is_empty():
+			res = await Api.fetch_chapters(int(manga.id))
+			chapters = res.chapters
+		if chapters.is_empty():
+			_set_status("No chapters found%s" % (": " + err if not err.is_empty() else "."))
+			_started = false
+			return
+	if sample:
+		await _load_chapter(0, 0)
 		return
 	var start := Api.reading_start(chapters)
 	await _load_chapter(start.chapter, start.page)
@@ -184,6 +197,8 @@ func next_page() -> void:
 	var last: int = spread.max()
 	if last < page_urls.size() - 1:
 		await _show_from(last + 1, 1)
+	elif sample:
+		_set_status("That's the end of the sample. Take it to the register to buy it.")
 	elif ch_idx + 1 < chapters.size():
 		_mark_read(ch_idx)
 		await _load_chapter(ch_idx + 1, 0)
@@ -385,7 +400,7 @@ func _prefetch() -> void:
 
 
 func _save_progress() -> void:
-	if spread.is_empty() or chapters.is_empty():
+	if sample or spread.is_empty() or chapters.is_empty():
 		return
 	var last: int = spread.max()
 	if last <= _saved_page:
@@ -402,7 +417,7 @@ func _save_progress() -> void:
 
 func _mark_read(idx: int) -> void:
 	var c: Dictionary = chapters[idx]
-	if c.is_read:
+	if c.is_read or sample:
 		return
 	c.is_read = true
 	Api.save_progress(int(c.id), max(0, page_urls.size() - 1) if idx == ch_idx else int(c.page_count), true)
@@ -423,7 +438,7 @@ func _update_labels() -> void:
 		_header.text = str(manga.get("title", ""))
 		_counter.text = ""
 		return
-	_header.text = "%s  ·  %s" % [manga.get("title", ""), chapter_title(chapters[ch_idx])]
+	_header.text = "%s%s  ·  %s" % ["Sample: " if sample else "", manga.get("title", ""), chapter_title(chapters[ch_idx])]
 	if spread.is_empty() or page_urls.is_empty():
 		_counter.text = ""
 	elif spread.size() == 1:

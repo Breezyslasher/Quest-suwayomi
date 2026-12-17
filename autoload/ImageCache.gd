@@ -34,7 +34,9 @@ func _ready() -> void:
 
 ## A series cover plus the colours picked from it for the spine.
 ## Returns {"texture": ImageTexture or null, "colors": {spine, text, back, accent}}.
-func cover(path: String) -> Dictionary:
+## `keep`: a cover of your own, saved for good; false for a bookstore's,
+## which goes in the page cache (pruned) instead.
+func cover(path: String, keep: bool = true) -> Dictionary:
 	if path.is_empty():
 		return {"texture": null, "colors": default_colors()}
 	if _covers.has(path):
@@ -43,7 +45,7 @@ func cover(path: String) -> Dictionary:
 	if _covers.has(path):
 		return _covers[path]
 	_pending[path] = true
-	var bytes := await _bytes(Api.absolute(path), COVER_DIR)
+	var bytes := await _bytes(Api.absolute(path), COVER_DIR if keep else DISK_DIR)
 	var result := {"texture": null, "colors": default_colors()}
 	if not bytes.is_empty():
 		var decoded := await _decode_async(bytes, COVER_MAX, true)
@@ -54,12 +56,17 @@ func cover(path: String) -> Dictionary:
 	return result
 
 
+## Let go of a bookstore cover held in memory.
+func forget_cover(path: String) -> void:
+	_covers.erase(path)
+
+
 ## A cover as an Image (for building a back cover from it), decoded from the
 ## disk cache on a worker thread. Not kept in memory.
-func cover_image(path: String) -> Image:
+func cover_image(path: String, keep: bool = true) -> Image:
 	if path.is_empty():
 		return null
-	var bytes := await _bytes(Api.absolute(path), COVER_DIR)
+	var bytes := await _bytes(Api.absolute(path), COVER_DIR if keep else DISK_DIR)
 	if bytes.is_empty():
 		return null
 	var decoded := await _decode_async(bytes, 512, false)
