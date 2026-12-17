@@ -32,7 +32,6 @@ const TITLE_AREA := {
 }
 
 static var _fonts := {}
-static var _page_edge: ShaderMaterial
 ## Set by the room: called with a book let go away from its slot; true if it
 ## put the book on a bookcase.
 static var reshelve: Callable
@@ -73,6 +72,10 @@ var _cover_mat: StandardMaterial3D
 ## Plain colour for the boards' edges.
 ## The body: boards and pages in one mesh.
 var _block: MeshInstance3D
+## Its material, one per book (each has its own colour and thickness).
+## Plain uniforms, not per-instance ones: those come out as garbage on the
+## Quest's GLES3 driver.
+var _body_mat: ShaderMaterial
 ## The spine face, drawn from the cover texture (see spine.gdshader).
 var _spine_face_mat: ShaderMaterial
 var _back_mat: StandardMaterial3D
@@ -135,8 +138,11 @@ func _ready() -> void:
 	# pages on the top, bottom and fore-edge (see page_edge.gdshader). It is
 	# always drawn, so the covers' sides show even on the shelf; only the
 	# cover pictures are left out there.
-	_block = Mats.box(_closed, Vector3(WIDTH, HEIGHT, t), Vector3.ZERO, _page_edge_material())
-	_block.set_instance_shader_parameter("half_t", t / 2.0)
+	_body_mat = ShaderMaterial.new()
+	_body_mat.shader = PAGE_EDGE_SHADER
+	_body_mat.set_shader_parameter("spine_x", WIDTH / 2.0)
+	_body_mat.set_shader_parameter("half_t", t / 2.0)
+	_block = Mats.box(_closed, Vector3(WIDTH, HEIGHT, t), Vector3.ZERO, _body_mat)
 	_cover_mat = StandardMaterial3D.new()
 	_cover_mat.albedo_color = Color(0.55, 0.55, 0.6)
 	_cover_mat.roughness = 0.45
@@ -200,17 +206,6 @@ func _apply_detail() -> void:
 
 static func _gone(b: Book) -> bool:
 	return b != null and (not is_instance_valid(b) or b.state != State.SHELVED)
-
-
-## Shared by every book: the page lines are drawn in the block's own
-## coordinates, so the same material shows each book's own page count.
-static func _page_edge_material() -> ShaderMaterial:
-	if _page_edge == null:
-		_page_edge = ShaderMaterial.new()
-		_page_edge.shader = PAGE_EDGE_SHADER
-		# The block's spine side, in its own (centred) mesh space.
-		_page_edge.set_shader_parameter("spine_x", WIDTH / 2.0)
-	return _page_edge
 
 
 ## Weight in kg, from the book's size.
@@ -303,7 +298,7 @@ func _set_spine_texture(texture: Texture2D) -> void:
 
 
 func _apply_colors() -> void:
-	_block.set_instance_shader_parameter("cover_color", _colors.spine)
+	_body_mat.set_shader_parameter("cover_color", _colors.spine)
 	_back_mat.albedo_color = _colors.back
 	_spine_face_mat.set_shader_parameter("base_color", _colors.spine)
 

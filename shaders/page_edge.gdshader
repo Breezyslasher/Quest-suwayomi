@@ -1,11 +1,11 @@
 shader_type spatial;
-// A closed book's body: cover boards on the two big sides (each book's own
-// colour, per instance) and, on the top, bottom and fore-edge, the pages (top, bottom and fore-edge): fine lines for the
+// A closed book's body: cover boards on the two big sides, in the book's
+// colour, and on the top, bottom and fore-edge the pages: fine lines for the
 // separate leaves, every page a slightly different shade, a firmer line
 // between each 16-page signature, and a little shade where the block meets
 // the spine. Lines are a fixed distance apart, so a thick book (many
 // chapters) shows many more pages than a thin one. Drawn in the block's own
-// coordinates (+Z through the pages), so one material serves every book.
+// coordinates (+Z through the pages).
 render_mode cull_back;
 
 uniform vec4 paper : source_color = vec4(0.93, 0.9, 0.83, 1.0);
@@ -15,10 +15,9 @@ uniform float leaf = 0.001;
 uniform float spine_x = 0.064;
 // Board thickness.
 uniform float board = 0.0015;
-instance uniform vec4 cover_color : source_color = vec4(0.18, 0.2, 0.28, 1.0);
-// Half the book's thickness (the mesh is shared between books of one size,
-// but the boards must sit at this book's faces).
-instance uniform float half_t = 0.02;
+uniform vec4 cover_color : source_color = vec4(0.18, 0.2, 0.28, 1.0);
+// Half the book's thickness: where the boards are.
+uniform float half_t = 0.02;
 
 varying vec3 p;
 varying vec3 n;
