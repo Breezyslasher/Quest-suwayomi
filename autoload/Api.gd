@@ -1,0 +1,307 @@
+extends Node
+## Suwayomi-Server client (autoload "Api"): GraphQL at /api/graphql, plain
+## HTTP for images. Every call returns a Dictionary with an "error" string that
+## is empty on success, so callers never have to guess what went wrong.
+
+const LIBRARY_QUERY := "query { categories { nodes { id name order } } mangas(condition: { inLibrary: true }) { nodes { id title thumbnailUrl description author artist genre status unreadCount chapters { totalCount } categories { nodes { id } } } } }"
+const CHAPTERS_QUERY := "query($mangaId: Int!) { chapters(condition: { mangaId: $mangaId }) { nodes { id name chapterNumber sourceOrder pageCount isRead lastPageRead } } }"
+const PAGES_MUTATION := "mutation($chapterId: Int!) { fetchChapterPages(input: { chapterId: $chapterId }) { pages } }"
+const PROGRESS_MUTATION := "mutation($id: Int!, $lastPageRead: Int!, $isRead: Boolean!) { updateChapter(input: { id: $id, patch: { lastPageRead: $lastPageRead, isRead: $isRead } }) { chapter { id } } }"
+const ABOUT_QUERY := "{ aboutServer { name version } }"
+
+const MAX_REQUESTS := 8
+
+var _active := 0
+
+
+func base_url() -> String:
+	return Settings.server_url()
+
+
+func is_configured() -> bool:
+	return not base_url().is_empty()
+
+
+func auth_headers() -> PackedStringArray:
+	var headers := PackedStringArray()
+	var user := Settings.username()
+	if not user.is_empty():
+		var token := Marshalls.utf8_to_base64("%s:%s" % [user, Settings.password()])
+		headers.append("Authorization: Basic " + token)
+	return headers
+
+
+func absolute(path: String) -> String:
+	if path.begins_with("http://") or path.begins_with("https://"):
+		return path
+	return base_url() + ("" if path.begins_with("/") else "/") + path
+
+
+## One HTTP round trip, at most MAX_REQUESTS at a time.
+## Returns {"ok": bool, "code": int, "body": PackedByteArray, "error": String}.
+func http(url: String, method: int = HTTPClient.METHOD_GET, headers: PackedStringArray = PackedStringArray(), body: String = "", timeout: float = 30.0) -> Dictionary:
+	while _active >= MAX_REQUESTS:
+		await get_tree().process_frame
+	_active += 1
+	var req := HTTPRequest.new()
+	req.timeout = timeout
+	req.use_threads = true
+	add_child(req)
+	var err := req.request(url, headers, method, body)
+	if err != OK:
+		req.queue_free()
+		_active -= 1
+		return {"ok": false, "code": 0, "body": PackedByteArray(), "error": "Could not start request (%s)" % error_string(err)}
+	var res: Array = await req.request_completed
+	req.queue_free()
+	_active -= 1
+	var result: int = res[0]
+	var code: int = res[1]
+	var bytes: PackedByteArray = res[3]
+	if result != HTTPRequest.RESULT_SUCCESS:
+		return {"ok": false, "code": code, "body": bytes, "error": _result_text(result)}
+	if code < 200 or code >= 300:
+		var why := "Server answered HTTP %d" % code
+		if code == 401:
+			why = "Suwayomi wants a username and password"
+		return {"ok": false, "code": code, "body": bytes, "error": why}
+	return {"ok": true, "code": code, "body": bytes, "error": ""}
+
+
+static func _result_text(result: int) -> String:
+	match result:
+		HTTPRequest.RESULT_CANT_CONNECT, HTTPRequest.RESULT_CANT_RESOLVE, HTTPRequest.RESULT_CONNECTION_ERROR:
+			return "Can't reach the server"
+		HTTPRequest.RESULT_TIMEOUT:
+			return "The server took too long to answer"
+		HTTPRequest.RESULT_TLS_HANDSHAKE_ERROR:
+			return "Secure connection failed"
+		_:
+			return "Network error (%d)" % result
+
+
+## GraphQL call against `url` (defaults to the active server).
+## Returns {"data": Dictionary, "error": String}.
+func graphql(query: String, variables: Dictionary = {}, timeout: float = 30.0, url: String = "") -> Dictionary:
+	var target := (url if not url.is_empty() else base_url()) + "/api/graphql"
+	var headers := auth_headers()
+	headers.append("Content-Type: application/json")
+	var body := JSON.stringify({"query": query, "variables": variables})
+	var res := await http(target, HTTPClient.METHOD_POST, headers, body, timeout)
+	if not res.ok:
+		return {"data": {}, "error": res.error}
+	var parsed: Variant = JSON.parse_string((res.body as PackedByteArray).get_string_from_utf8())
+	if typeof(parsed) != TYPE_DICTIONARY:
+		return {"data": {}, "error": "That doesn't look like a Suwayomi server"}
+	var data: Variant = parsed.get("data")
+	if typeof(data) != TYPE_DICTIONARY:
+		var errors: Variant = parsed.get("errors")
+		var msg := "Suwayomi returned no data"
+		if typeof(errors) == TYPE_ARRAY and not errors.is_empty() and typeof(errors[0]) == TYPE_DICTIONARY:
+			msg = str(errors[0].get("message", msg))
+		return {"data": {}, "error": msg}
+	return {"data": data, "error": ""}
+
+
+## Library categories and the series in them.
+## Returns {"categories": [{id, name, order}], "mangas": [...], "error"}.
+func fetch_library() -> Dictionary:
+	var res := await graphql(LIBRARY_QUERY, {}, 90.0)
+	if not res.error.is_empty():
+		return {"categories": [], "mangas": [], "error": res.error}
+	var categories: Array = []
+	for n in nodes(res.data, "categories"):
+		if typeof(n) == TYPE_DICTIONARY and typeof(n.get("id")) != TYPE_NIL:
+			categories.append({"id": int(n.id), "name": str_or_empty(n.get("name")), "order": int(n.get("order", 0))})
+	categories.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.order < b.order)
+	var mangas: Array = []
+	for n in nodes(res.data, "mangas"):
+		var m := parse_manga(n)
+		if not m.is_empty():
+			mangas.append(m)
+	mangas.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.title.naturalnocasecmp_to(b.title) < 0)
+	return {"categories": categories, "mangas": mangas, "error": ""}
+
+
+static func parse_manga(n: Variant) -> Dictionary:
+	if typeof(n) != TYPE_DICTIONARY or typeof(n.get("id")) == TYPE_NIL:
+		return {}
+	var chapters: Variant = n.get("chapters")
+	var cats: Array = []
+	for c in nodes(n, "categories"):
+		if typeof(c) == TYPE_DICTIONARY and typeof(c.get("id")) != TYPE_NIL:
+			cats.append(int(c.id))
+	var genres: Array = []
+	if typeof(n.get("genre")) == TYPE_ARRAY:
+		for g in n.genre:
+			genres.append(str(g))
+	return {
+		"id": int(n.id),
+		"title": str_or_empty(n.get("title")) if not str_or_empty(n.get("title")).is_empty() else "Untitled",
+		"thumbnail": str_or_empty(n.get("thumbnailUrl")),
+		"description": str_or_empty(n.get("description")).strip_edges(),
+		"author": str_or_empty(n.get("author")),
+		"artist": str_or_empty(n.get("artist")),
+		"genres": genres,
+		"status": str_or_empty(n.get("status")),
+		"unread": int_or(n.get("unreadCount"), 0),
+		"chapter_count": int_or(chapters.get("totalCount"), 0) if typeof(chapters) == TYPE_DICTIONARY else 0,
+		"categories": cats,
+	}
+
+
+## A series' chapters in reading order.
+func fetch_chapters(manga_id: int) -> Dictionary:
+	var res := await graphql(CHAPTERS_QUERY, {"mangaId": manga_id})
+	if not res.error.is_empty():
+		return {"chapters": [], "error": res.error}
+	var chapters: Array = []
+	for n in nodes(res.data, "chapters"):
+		if typeof(n) == TYPE_DICTIONARY and typeof(n.get("id")) != TYPE_NIL:
+			chapters.append({
+				"id": int(n.id),
+				"name": str_or_empty(n.get("name")),
+				"number": float(n.chapterNumber) if typeof(n.get("chapterNumber")) != TYPE_NIL else -1.0,
+				"order": int_or(n.get("sourceOrder"), 0),
+				"page_count": int_or(n.get("pageCount"), 0),
+				"is_read": bool(n.get("isRead", false)),
+				"last_page": int_or(n.get("lastPageRead"), 0),
+			})
+	return {"chapters": order_chapters(chapters), "error": ""}
+
+
+## Absolute page-image URLs for one chapter (Suwayomi downloads it if needed).
+func fetch_page_urls(chapter_id: int) -> Dictionary:
+	var res := await graphql(PAGES_MUTATION, {"chapterId": chapter_id}, 90.0)
+	if not res.error.is_empty():
+		return {"pages": [], "error": res.error}
+	var payload: Variant = res.data.get("fetchChapterPages")
+	var pages: Array = []
+	if typeof(payload) == TYPE_DICTIONARY and typeof(payload.get("pages")) == TYPE_ARRAY:
+		for p in payload.pages:
+			if typeof(p) == TYPE_STRING and not str(p).is_empty():
+				pages.append(absolute(str(p)))
+	return {"pages": pages, "error": ""}
+
+
+## Remember where the reader is.
+func save_progress(chapter_id: int, last_page: int, is_read: bool) -> String:
+	var res := await graphql(PROGRESS_MUTATION, {"id": chapter_id, "lastPageRead": last_page, "isRead": is_read})
+	if not res.error.is_empty():
+		push_warning("Progress not saved: " + res.error)
+	return res.error
+
+
+## Does a Suwayomi answer at this base URL? Returns "name version" or "".
+func probe(url: String, timeout: float = 1.5) -> String:
+	var res := await graphql(ABOUT_QUERY, {}, timeout, Settings.normalize_url(url))
+	if not res.error.is_empty():
+		return ""
+	var about: Variant = res.data.get("aboutServer")
+	if typeof(about) != TYPE_DICTIONARY:
+		return ""
+	return ("%s %s" % [str(about.get("name", "Suwayomi")), str(about.get("version", ""))]).strip_edges()
+
+
+## Look for Suwayomi on port 4567 across this device's local network(s).
+## Calls progress(done, total) as it goes. Returns the base URLs found.
+func scan_network(progress: Callable = Callable(), port: int = 4567) -> Array:
+	var hosts: Array = []
+	if OS.has_feature("pc"):
+		hosts.append("127.0.0.1")
+	for prefix in local_subnet_prefixes():
+		for i in range(1, 255):
+			hosts.append("%s%d" % [prefix, i])
+	var found: Array = []
+	var state := {"pending": 0}
+	var batch := 64
+	var idx := 0
+	while idx < hosts.size() and found.is_empty():
+		var end_idx: int = min(idx + batch, hosts.size())
+		for h in hosts.slice(idx, end_idx):
+			state.pending += 1
+			_probe_into("http://%s:%d" % [h, port], found, state)
+		while state.pending > 0:
+			await get_tree().process_frame
+		idx = end_idx
+		if progress.is_valid():
+			progress.call(idx, hosts.size())
+	return found
+
+
+func _probe_into(url: String, found: Array, state: Dictionary) -> void:
+	# Probes bypass the request limit: they are tiny and mostly time out.
+	var req := HTTPRequest.new()
+	req.timeout = 1.5
+	add_child(req)
+	var body := JSON.stringify({"query": ABOUT_QUERY})
+	if req.request(url + "/api/graphql", PackedStringArray(["Content-Type: application/json"]), HTTPClient.METHOD_POST, body) == OK:
+		var res: Array = await req.request_completed
+		if res[0] == HTTPRequest.RESULT_SUCCESS and (res[3] as PackedByteArray).get_string_from_utf8().contains("aboutServer"):
+			found.append(url)
+	req.queue_free()
+	state.pending -= 1
+
+
+static func local_subnet_prefixes() -> Array:
+	var out: Array = []
+	for addr in IP.get_local_addresses():
+		var parts := str(addr).split(".")
+		if parts.size() != 4:
+			continue
+		var a := int(parts[0])
+		var b := int(parts[1])
+		var private := a == 10 or (a == 192 and b == 168) or (a == 172 and b >= 16 and b <= 31)
+		if not private:
+			continue
+		var prefix := "%s.%s.%s." % [parts[0], parts[1], parts[2]]
+		if not out.has(prefix):
+			out.append(prefix)
+	return out
+
+
+## Chapter-number order when every chapter has one, else the source's order.
+static func order_chapters(chapters: Array) -> Array:
+	var numbered := not chapters.is_empty()
+	for c in chapters:
+		if float(c.number) < 0.0:
+			numbered = false
+			break
+	var sorted := chapters.duplicate()
+	if numbered:
+		sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool:
+			if a.number == b.number:
+				return a.order < b.order
+			return a.number < b.number)
+	else:
+		sorted.sort_custom(func(a: Dictionary, b: Dictionary) -> bool: return a.order < b.order)
+	return sorted
+
+
+## Where to open a series: first unread chapter, resuming its last page.
+static func reading_start(chapters: Array) -> Dictionary:
+	for i in chapters.size():
+		var c: Dictionary = chapters[i]
+		if not c.is_read:
+			var page: int = c.last_page
+			if page < 0 or (c.page_count > 0 and page >= c.page_count):
+				page = 0
+			return {"chapter": i, "page": page}
+	return {"chapter": 0, "page": 0}
+
+
+static func nodes(data: Variant, key: String) -> Array:
+	if typeof(data) != TYPE_DICTIONARY:
+		return []
+	var list: Variant = data.get(key)
+	if typeof(list) == TYPE_DICTIONARY and typeof(list.get("nodes")) == TYPE_ARRAY:
+		return list.nodes
+	return []
+
+
+static func str_or_empty(v: Variant) -> String:
+	return "" if typeof(v) == TYPE_NIL else str(v)
+
+
+static func int_or(v: Variant, fallback: int) -> int:
+	return fallback if typeof(v) == TYPE_NIL else int(v)

@@ -1,0 +1,115 @@
+extends Node
+## Saved preferences (autoload "Settings"), kept in user://settings.cfg on the
+## device. The login is only ever sent to the server it belongs to.
+
+signal changed
+
+const PATH := "user://settings.cfg"
+
+## Server profiles: [{name, url, username, password}], one of them active.
+var profiles: Array = []
+var active_profile := -1
+
+# Reading
+## Manga reads right-to-left; western comics left-to-right.
+var right_to_left := true
+## Two pages side by side, or one page at a time.
+var two_page_spread := true
+## How large an open book is held, as a multiple of its real size.
+var reading_scale := 2.4
+## Multiplier on page brightness (0.6 - 1.2).
+var page_brightness := 1.0
+
+# Comfort
+var smooth_movement := true
+var snap_turn := true
+## "evening", "day" or "lamp"
+var lighting := "evening"
+
+
+func _ready() -> void:
+	load_settings()
+
+
+func profile() -> Dictionary:
+	if active_profile >= 0 and active_profile < profiles.size():
+		return profiles[active_profile]
+	return {}
+
+
+func server_url() -> String:
+	return normalize_url(str(profile().get("url", "")))
+
+
+func username() -> String:
+	return str(profile().get("username", ""))
+
+
+func password() -> String:
+	return str(profile().get("password", ""))
+
+
+## Add or update a profile for this URL and make it active.
+func use_server(url: String, user: String = "", pass_word: String = "") -> void:
+	var clean := normalize_url(url)
+	var idx := -1
+	for i in profiles.size():
+		if normalize_url(str(profiles[i].get("url", ""))) == clean:
+			idx = i
+	var entry := {"name": clean.replace("http://", "").replace("https://", ""), "url": clean, "username": user, "password": pass_word}
+	if idx < 0:
+		profiles.append(entry)
+		idx = profiles.size() - 1
+	else:
+		profiles[idx] = entry
+	active_profile = idx
+	save_settings()
+
+
+func load_settings() -> void:
+	var cfg := ConfigFile.new()
+	if cfg.load(PATH) != OK:
+		return
+	var p: Variant = cfg.get_value("server", "profiles", [])
+	profiles = p if typeof(p) == TYPE_ARRAY else []
+	active_profile = int(cfg.get_value("server", "active", -1))
+	right_to_left = bool(cfg.get_value("reader", "right_to_left", true))
+	two_page_spread = bool(cfg.get_value("reader", "two_page_spread", true))
+	reading_scale = float(cfg.get_value("reader", "scale", 2.4))
+	page_brightness = float(cfg.get_value("reader", "brightness", 1.0))
+	smooth_movement = bool(cfg.get_value("comfort", "smooth_movement", true))
+	snap_turn = bool(cfg.get_value("comfort", "snap_turn", true))
+	lighting = str(cfg.get_value("comfort", "lighting", "evening"))
+
+
+func save_settings() -> void:
+	var cfg := ConfigFile.new()
+	cfg.set_value("server", "profiles", profiles)
+	cfg.set_value("server", "active", active_profile)
+	cfg.set_value("reader", "right_to_left", right_to_left)
+	cfg.set_value("reader", "two_page_spread", two_page_spread)
+	cfg.set_value("reader", "scale", reading_scale)
+	cfg.set_value("reader", "brightness", page_brightness)
+	cfg.set_value("comfort", "smooth_movement", smooth_movement)
+	cfg.set_value("comfort", "snap_turn", snap_turn)
+	cfg.set_value("comfort", "lighting", lighting)
+	cfg.save(PATH)
+	changed.emit()
+
+
+## "192.168.1.50" -> "http://192.168.1.50:4567"; keeps an explicit scheme/port.
+static func normalize_url(raw: String) -> String:
+	var url := raw.strip_edges()
+	if url.is_empty():
+		return ""
+	var typed_scheme := url.begins_with("http://") or url.begins_with("https://")
+	if not typed_scheme:
+		url = "http://" + url
+	while url.ends_with("/"):
+		url = url.left(url.length() - 1)
+	# A bare address ("192.168.1.5") means Suwayomi's own port; an address
+	# typed with its scheme is taken as-is (it may sit behind a proxy).
+	var host_part := url.substr(url.find("://") + 3)
+	if not typed_scheme and host_part.find(":") < 0 and host_part.find("/") < 0:
+		url += ":4567"
+	return url

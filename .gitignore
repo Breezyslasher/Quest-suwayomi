@@ -1,0 +1,6 @@
+.godot/
+build/
+addons/godotopenxrvendors/
+android/
+*.tmp
+export_credentials.cfg

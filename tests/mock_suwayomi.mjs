@@ -1,0 +1,54 @@
+// Stand-in Suwayomi for tests and local runs: same GraphQL shapes and image
+// routes the app uses, with generated cover and page images.
+//   node tests/mock_suwayomi.mjs [port]
+import http from 'node:http';
+import zlib from 'node:zlib';
+
+const port = Number(process.argv[2] || 4567);
+function png(w, h, draw) {
+  const crcT = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcT[n] = c >>> 0; }
+  const crc = (b) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
+  const chunk = (t, d) => { const l = Buffer.alloc(4); l.writeUInt32BE(d.length); const td = Buffer.concat([Buffer.from(t), d]); const c = Buffer.alloc(4); c.writeUInt32BE(crc(td)); return Buffer.concat([l, td, c]); };
+  const ihdr = Buffer.alloc(13); ihdr.writeUInt32BE(w, 0); ihdr.writeUInt32BE(h, 4); ihdr[8] = 8; ihdr[9] = 2;
+  const raw = Buffer.alloc((w * 3 + 1) * h);
+  for (let y = 0; y < h; y++) { raw[y * (w * 3 + 1)] = 0; for (let x = 0; x < w; x++) { const [r, g, b] = draw(x, y); const o = y * (w * 3 + 1) + 1 + x * 3; raw[o] = r; raw[o + 1] = g; raw[o + 2] = b; } }
+  return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', ihdr), chunk('IDAT', zlib.deflateSync(raw)), chunk('IEND', Buffer.alloc(0))]);
+}
+const palette = [[180, 40, 60], [40, 90, 200], [230, 200, 60], [30, 140, 90], [120, 60, 160], [220, 120, 40], [20, 20, 30], [240, 235, 225]];
+const titles = ['Moonlit Harbor', 'Paper Lanterns', 'Iron Orchard', 'The Quiet Summit', 'Starfall Academy', 'Kitsune Delivery Service', 'Midnight Bakery', 'Salt and Thunder', 'A Very Long Title That Will Not Fit On The Spine Of Any Reasonable Book', 'Echo', 'Northern Lights Detective Agency', 'Garden of Gears'];
+const mangas = titles.map((title, i) => ({
+  id: i + 1, title, thumbnailUrl: `/api/v1/manga/${i + 1}/thumbnail`,
+  description: `${title} is a test series number ${i + 1}. A wandering hero, an unlikely friend, and a town with a secret.`,
+  author: `Author ${i + 1}`, artist: null, genre: ['Action', 'Drama', 'Fantasy'].slice(0, (i % 3) + 1), status: 'ONGOING',
+  unreadCount: i % 4, chapters: { totalCount: 3 + i * 4 }, categories: { nodes: i % 3 === 0 ? [] : [{ id: (i % 3) }] },
+}));
+const chaptersFor = (mid) => [1, 2, 3].map((n) => ({ id: mid * 100 + n, name: `Chapter ${n}`, chapterNumber: n, sourceOrder: n, pageCount: 5, isRead: n === 1, lastPageRead: n === 2 ? 2 : 0 }));
+export const calls = [];
+http.createServer(async (req, res) => {
+  const chunks = []; for await (const c of req) chunks.push(c);
+  const body = Buffer.concat(chunks).toString();
+  calls.push(`${req.method} ${req.url}`);
+  if (process.env.MOCK_LOG) console.log(req.method, req.url, body.slice(0, 80));
+  if (req.url === '/api/graphql' && req.method === 'POST') {
+    const q = JSON.parse(body); const v = q.variables || {}; let data;
+    if (q.query.includes('aboutServer')) data = { aboutServer: { name: 'Suwayomi-Server', version: 'v2.0-mock' } };
+    else if (q.query.includes('inLibrary')) data = { categories: { nodes: [{ id: 0, name: 'Default', order: 0 }, { id: 1, name: 'Reading', order: 1 }, { id: 2, name: 'Favorites', order: 2 }, { id: 3, name: 'Empty', order: 3 }] }, mangas: { nodes: mangas } };
+    else if (q.query.includes('chapters(')) data = { chapters: { nodes: chaptersFor(v.mangaId) } };
+    else if (q.query.includes('fetchChapterPages')) { const ch = v.chapterId; data = { fetchChapterPages: { pages: [0, 1, 2, 3, 4].map((i) => `/api/v1/manga/${Math.floor(ch / 100)}/chapter/${ch % 100}/page/${i}`) } }; }
+    else if (q.query.includes('updateChapter')) data = { updateChapter: { chapter: { id: v.id } } };
+    res.writeHead(200, { 'content-type': 'application/json' });
+    return res.end(JSON.stringify(data ? { data } : { errors: [{ message: 'unknown query' }] }));
+  }
+  let m;
+  if ((m = req.url.match(/^\/api\/v1\/manga\/(\d+)\/thumbnail$/))) {
+    const i = +m[1]; const bg = palette[i % palette.length]; const fg = palette[(i + 3) % palette.length];
+    res.writeHead(200, { 'content-type': 'image/png' });
+    return res.end(png(200, 300, (x, y) => (y > 30 && y < 70 && x > 20 && x < 180 ? fg : (x > 180 ? bg.map((c) => c * 0.7) : bg))));
+  }
+  if ((m = req.url.match(/^\/api\/v1\/manga\/(\d+)\/chapter\/(\d+)\/page\/(\d+)$/))) {
+    const p = +m[3]; const wide = p === 3;
+    res.writeHead(200, { 'content-type': 'image/png' });
+    return res.end(png(wide ? 800 : 400, 580, (x, y) => ((x + y) % 40 < 3 ? [30, 30, 30] : (y < 60 ? [40 + p * 40, 60, 160] : [245, 242, 235]))));
+  }
+  res.writeHead(404); res.end();
+}).listen(port, '127.0.0.1', () => console.log(`mock suwayomi on ${port}`));
