@@ -24,7 +24,15 @@ MODELS = [
     "vintage_oil_lamp",       # on the side table
     "Chandelier_02",          # over the middle of the room
     "fancy_picture_frame_01", # between the windows
-    "potted_plant_04",        # on the side table
+    "potted_plant_04",        # on the side table; bookstore corners
+    # Bookstore
+    "CashRegister_01",              # on the counter
+    "modern_ceiling_lamp_01",       # pendant lights
+    "sofa_02",                      # reading nook
+    "round_wooden_table_02",        # by the sofa
+    "vintage_grandfather_clock_01", # back corner
+    "wall_clock",                   # over the door
+    "potted_plant_02",              # by the door
 ]
 TEXTURES = [
     "herringbone_parquet",         # floor

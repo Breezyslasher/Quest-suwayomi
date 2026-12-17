@@ -40,6 +40,7 @@ func _ready() -> void:
 	await _test_reshelve()
 	await _test_store()
 	await _test_directory()
+	await _test_corners()
 	print("%d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
 
@@ -420,3 +421,38 @@ func _test_directory() -> void:
 	check(str(picked.src.get("id", "")) == "2", "pressing a store takes you there")
 	Settings.show_nsfw = saved
 	d.queue_free()
+
+
+## Bookcases never overlap each other, in the corners or anywhere, whatever
+## the library's size (cornices included).
+func _test_corners() -> void:
+	var worst := 0
+	for n in [5, 40, 150, 400, 900]:
+		var home := HomeRoom.new()
+		add_child(home)
+		var shelves := []
+		var id := 0
+		for c in 8:
+			var ms := []
+			for i in n / 8:
+				id += 1
+				ms.append({"id": id, "title": "x", "thumbnail": "", "chapter_count": 20 + (i * 7) % 90, "categories": []})
+			shelves.append({"id": c + 1, "name": "C%d" % c, "mangas": ms})
+		home.build(shelves)
+		var boxes: Array[Rect2] = []
+		for bc: Bookcase in home.cases:
+			var w := bc.width() + 0.1
+			var a: Vector3 = bc.global_transform * Vector3(-w / 2.0, 0, -Bookcase.DEPTH / 2.0)
+			var b: Vector3 = bc.global_transform * Vector3(w / 2.0, 0, Bookcase.DEPTH / 2.0 + 0.09)
+			boxes.append(Rect2(Vector2(minf(a.x, b.x), minf(a.z, b.z)), Vector2(absf(a.x - b.x), absf(a.z - b.z))))
+		var bad := 0
+		for i in boxes.size():
+			for j in range(i + 1, boxes.size()):
+				if boxes[i].grow(-0.001).intersects(boxes[j]):
+					bad += 1
+		if bad > 0:
+			print("    %d series: %d overlapping pairs" % [n, bad])
+		worst = maxi(worst, bad)
+		home.queue_free()
+		await get_tree().process_frame
+	check(worst == 0, "bookcases never overlap, corners included")

@@ -75,6 +75,8 @@ Opening a series whose chapters the server hasn't fetched yet (one you just boug
 
 The furniture (reading chair, footstool, side table, oil lamp, chandelier, painting, plants) uses CC0 models from Poly Haven. The floor, walls, ceiling, panelling and bookcases use Poly Haven PBR textures (colour, normal and roughness maps at 1k), compressed for the headset. The bookcases are built in code so they can fit any number of books. They have a plinth, a stepped cornice, a face frame and shelf aprons, and each bookcase is merged into a couple of meshes to keep draw calls low on the Quest. See `assets/CREDITS.md`; `tools/fetch_assets.py` downloads the files again.
 
+The bookstores get the same treatment: walnut shelving and counter built in code, a cash register, pendant lamps, a sofa and table in the reading nook, a grandfather clock and plants. The Quest renders without real-time shadows, so soft contact shadows under furniture and bookcases keep them sitting on the floor. Bookcases leave room in the corners so their cornices never meet.
+
 ## Spine styles
 
 Spines are drawn from each book's cover, with no extra images. Switch between the two styles on the wrist menu ("Spines: …"):

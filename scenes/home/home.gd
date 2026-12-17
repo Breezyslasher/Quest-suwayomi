@@ -15,6 +15,8 @@ var size := MIN_SIZE
 var books_root: Node3D
 var cases: Array = []
 var _env: WorldEnvironment
+## The room's own lighting (a bookstore swaps in its own while you're there).
+var _home_env: Environment
 var _ceiling_lights: Array = []
 var _lamp: OmniLight3D
 var _window_mat: StandardMaterial3D
@@ -36,6 +38,7 @@ func _ready() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
 	Book.drop_handlers.append(try_reshelve)
+	_home_env = env
 	_env.environment = env
 	add_child(_env)
 	books_root = Node3D.new()
@@ -100,7 +103,7 @@ func build(shelves: Array) -> void:
 	for p in pieces:
 		total += Bookcase.width_for(p.columns) + GAP
 	# Usable wall is about 3 * size - 6 m (left and right lose the front corners).
-	size = maxf(MIN_SIZE, ceilf((total + 7.5) / 3.0))
+	size = maxf(MIN_SIZE, ceilf((total + 8.2) / 3.0))
 	_build_shell()
 	_build_furniture()
 	_place_cases(pieces)
@@ -200,7 +203,7 @@ func _build_shell() -> void:
 			_static.add_child(light)
 			_ceiling_lights.append(light)
 	# A chandelier over the middle of the room.
-	var chandelier := Mats.model(_static, "Chandelier_02", Vector3(0, WALL_H - 0.92, 0.1))
+	var chandelier := Mats.model(_static, "Chandelier_02", Vector3(0, WALL_H - 0.92, 0.1), 0.0, 1.0, false)
 	chandelier.name = "Chandelier"
 	var cl := OmniLight3D.new()
 	cl.position = Vector3(0, WALL_H - 0.7, 0.1)
@@ -210,16 +213,21 @@ func _build_shell() -> void:
 	_static.add_child(cl)
 	_ceiling_lights.append(cl)
 	# A painting between the windows.
-	var painting := Mats.model(_static, "fancy_picture_frame_01", Vector3(0, 1.75, h - 0.025), PI, 1.5)
+	var painting := Mats.model(_static, "fancy_picture_frame_01", Vector3(0, 1.75, h - 0.025), PI, 1.5, false)
 	painting.name = "Painting"
 
 
 func _build_furniture() -> void:
 	var s := size
 	# A rug in the middle: a plain border round a patterned middle.
+	# One thickness throughout (the border is a frame round the middle, not a
+	# layer under it), so no two surfaces lie close enough to flicker.
 	var slabs := Slabs.new()
-	slabs.add(Mats.pbr("dark_wood", 0.8, Color(0.25, 0.12, 0.1)), Vector3(3.2, 0.012, 2.2), Vector3(0, 0.006, 0.1))
-	slabs.add(Mats.pbr("quatrefoil_jacquard_fabric", 0.45, Color(1.25, 1.05, 0.9), 1.6), Vector3(2.8, 0.014, 1.8), Vector3(0, 0.007, 0.1))
+	var border := Mats.pbr("dark_wood", 0.8, Color(0.25, 0.12, 0.1))
+	slabs.add(Mats.pbr("quatrefoil_jacquard_fabric", 0.45, Color(1.25, 1.05, 0.9), 1.6), Vector3(2.8, 0.018, 1.8), Vector3(0, 0.009, 0.1))
+	for side: float in [-1.0, 1.0]:
+		slabs.add(border, Vector3(3.2, 0.018, 0.2), Vector3(0, 0.009, 0.1 + side * 1.0))
+		slabs.add(border, Vector3(0.2, 0.018, 1.8), Vector3(side * 1.5, 0.009, 0.1))
 	slabs.build(_static, "Rug")
 	# Reading chair and footstool, front-right, facing into the room.
 	var chair_at := Vector3(s / 2.0 - 1.3, 0, s / 2.0 - 1.4)
@@ -250,7 +258,11 @@ func _place_cases(pieces: Array) -> void:
 	# The back wall (the one you face when you arrive) fills first, centred;
 	# what doesn't fit goes on the side walls, alternating left and right and
 	# working from the back corners towards you.
-	var back_len := s - 0.8
+	# Corners: a bookcase sticks out of its wall by its depth and cornice
+	# (about half a metre), so the back wall's cases stop short of the
+	# corners and the side walls' cases start past them.
+	var corner := Bookcase.DEPTH + WALL_INSET + 0.2
+	var back_len := s - 2.0 * corner
 	var back: Array = []
 	var used := 0.0
 	var rest: Array = []
@@ -266,7 +278,7 @@ func _place_cases(pieces: Array) -> void:
 		var w := Bookcase.width_for(p.columns)
 		_add_case(p, Vector3(x + w / 2.0, 0, -s / 2.0 + Bookcase.DEPTH / 2.0 + WALL_INSET), 0.0)
 		x += w + GAP
-	var side_len := s - 0.4 - 2.4  # keep the front corners free around the door end
+	var side_len := s - corner - 2.4  # keep the front corners free around the door end
 	var along: Array[float] = [0.0, 0.0]  # left, right
 	var side := 0
 	for p in rest:
@@ -276,7 +288,7 @@ func _place_cases(pieces: Array) -> void:
 		if along[side] + w > side_len + 0.01:
 			push_warning("Room ran out of wall for '%s'" % p.title)
 			continue
-		var z: float = -s / 2.0 + 0.4 + along[side] + w / 2.0
+		var z: float = -s / 2.0 + corner + along[side] + w / 2.0
 		if side == 0:
 			_add_case(p, Vector3(-s / 2.0 + Bookcase.DEPTH / 2.0 + WALL_INSET, 0, z), PI / 2.0)
 		else:
@@ -339,8 +351,13 @@ func start_transform() -> Transform3D:
 	return Transform3D(Basis.IDENTITY, Vector3(0, 0, size / 2.0 - 1.6))
 
 
+## Light the world with another environment (null: the room's own).
+func use_environment(env: Environment) -> void:
+	_env.environment = env if env != null else _home_env
+
+
 func apply_lighting(preset: String) -> void:
-	var env := _env.environment
+	var env := _home_env
 	match preset:
 		"day":
 			env.ambient_light_color = Color(0.85, 0.82, 0.78)

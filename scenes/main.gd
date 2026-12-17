@@ -159,6 +159,7 @@ func visit_store(src: Dictionary) -> void:
 	board.visible = false
 	store.open_source(src)
 	home.visible = false
+	home.use_environment(store.environment)
 	place = "store"
 	player.place_at(store.entrance())
 
@@ -171,6 +172,7 @@ func go_home() -> void:
 	interaction.put_away_all()
 	store.clear()
 	home.visible = true
+	home.use_environment(null)
 	place = "home"
 	player.place_at(home.start_transform())
 

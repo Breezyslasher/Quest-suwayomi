@@ -95,9 +95,47 @@ static func slab_mesh(size: Vector3) -> Mesh:
 	return _cache[key]
 
 
+## A soft dark patch on the floor under furniture. The headset draws no
+## real-time shadows, and without one where a thing meets the floor it looks
+## like it hovers. `size` is the footprint; the shadow fades out past it.
+static func contact_shadow(parent: Node3D, size: Vector2, pos: Vector3, round: bool = false, strength: float = 0.55) -> MeshInstance3D:
+	var key := "shadow:%s:%.2f" % [round, strength]
+	if not _cache.has(key):
+		var g := Gradient.new()
+		g.set_color(0, Color(0, 0, 0, strength))
+		g.set_color(1, Color(0, 0, 0, 0))
+		g.add_point(0.45, Color(0, 0, 0, strength * 0.85))
+		var tex := GradientTexture2D.new()
+		tex.gradient = g
+		tex.width = 128
+		tex.height = 128
+		tex.fill = GradientTexture2D.FILL_RADIAL if round else GradientTexture2D.FILL_SQUARE
+		tex.fill_from = Vector2(0.5, 0.5)
+		tex.fill_to = Vector2(1.0, 0.5)
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+		m.albedo_texture = tex
+		m.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
+		_cache[key] = m
+	var mi := MeshInstance3D.new()
+	mi.name = "ContactShadow"
+	var q := PlaneMesh.new()
+	# Wider than the footprint, so the dark part sits under it and fades out round it.
+	q.size = size + Vector2(0.3, 0.3)
+	mi.mesh = q
+	mi.material_override = _cache[key]
+	mi.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	# A centimetre up: far enough above the floor never to flicker with it.
+	mi.position = pos + Vector3(0, 0.008, 0)
+	parent.add_child(mi)
+	return mi
+
+
 ## A Poly Haven model from assets/models/<name>, standing on y = 0 under
-## `parent` at `pos`, turned `yaw` radians. Its shadows are its own.
-static func model(parent: Node3D, name: String, pos: Vector3, yaw: float = 0.0, scale: float = 1.0) -> Node3D:
+## `parent` at `pos`, turned `yaw` radians. Things that stand on something
+## get a contact shadow under them (`grounded` false for hanging things).
+static func model(parent: Node3D, name: String, pos: Vector3, yaw: float = 0.0, scale: float = 1.0, grounded: bool = true) -> Node3D:
 	var scene: PackedScene = load("res://assets/models/%s/%s.gltf" % [name, name])
 	var n := scene.instantiate() as Node3D
 	n.name = name
@@ -106,6 +144,10 @@ static func model(parent: Node3D, name: String, pos: Vector3, yaw: float = 0.0, 
 	n.scale = Vector3.ONE * scale
 	parent.add_child(n)
 	_fix_glass(n)
+	if grounded:
+		var b := bounds(n)
+		var fp := Vector2(b.size.x, b.size.z)
+		contact_shadow(parent, fp * 0.95, Vector3(b.get_center().x, pos.y, b.get_center().z), absf(fp.x - fp.y) < 0.1 * maxf(fp.x, fp.y))
 	return n
 
 

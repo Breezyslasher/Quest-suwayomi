@@ -14,7 +14,9 @@ var _order: Array[Material] = []
 
 
 ## A box of `size`, centred at `pos` (rotated by `basis`), in `material`.
-func add(material: Material, size: Vector3, pos: Vector3, basis: Basis = Basis.IDENTITY) -> void:
+## `color` goes on the vertices (for a material that uses vertex colour, so
+## many differently coloured boxes can share one mesh).
+func add(material: Material, size: Vector3, pos: Vector3, basis: Basis = Basis.IDENTITY, color: Color = Color.WHITE) -> void:
 	if not _tools.has(material):
 		var st := SurfaceTool.new()
 		st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -51,6 +53,7 @@ func add(material: Material, size: Vector3, pos: Vector3, basis: Basis = Basis.I
 			var wn := (basis * n).normalized()
 			for i in order:
 				st.set_normal(wn)
+				st.set_color(color)
 				st.set_uv(uvs[i])
 				st.add_vertex(pos + basis * corners[i])
 
