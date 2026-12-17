@@ -175,6 +175,18 @@ func _connect() -> void:
 		_busy = false
 		_connect_button.disabled = false
 		return
+	# Sign in the way this server wants (no login, UI login, simple login
+	# or basic auth).
+	set_status("Found %s. Signing in..." % about)
+	var err := await Api.sign_in(true)
+	if not err.is_empty():
+		set_status("Couldn't sign in: %s." % err)
+		Settings.profiles = prev_profiles
+		Settings.active_profile = prev_active
+		Settings.save_settings()
+		_busy = false
+		_connect_button.disabled = false
+		return
 	set_status("Connected to %s. Stocking your shelves..." % about)
 	_busy = false
 	_connect_button.disabled = false

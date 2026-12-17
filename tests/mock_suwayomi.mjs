@@ -5,6 +5,21 @@ import http from 'node:http';
 import zlib from 'node:zlib';
 
 const port = Number(process.argv[2] || 4567);
+// Sign-in like Suwayomi's auth modes: none, basic, jwt (UI login) or simple
+// (simple login: a session cookie from /login.html). User reader / s3cret.
+const authMode = process.argv[3] || 'none';
+const USER = 'reader'; const PASS = 's3cret';
+const tokens = new Set(); const sessions = new Set(); let issued = 0;
+// What a real server sends back: the exception with its whole stack trace.
+const unauthorized = 'suwayomi.tachidesk.server.user.UnauthorizedException: Unauthorized\n\tat suwayomi.tachidesk.graphql.server.TachideskDataLoaderRegistryFactory.check(Unknown Source)\n\tat graphql.GraphQL.parseValidateAndExecute(GraphQL.java:242)\n\tat graphql.GraphQL.lambda$executeAsync$1(GraphQL.java:220)\n\tat java.base/java.util.concurrent.CompletableFuture.uniComposeStage(Unknown Source)';
+function cookies(req) { return Object.fromEntries((req.headers.cookie || '').split(';').map((c) => c.trim().split('=')).filter((p) => p.length === 2)); }
+function signedIn(req) {
+  const auth = req.headers.authorization || '';
+  if (authMode === 'basic') return auth === 'Basic ' + Buffer.from(`${USER}:${PASS}`).toString('base64');
+  if (authMode === 'jwt') return tokens.has(auth.replace(/^Bearer /, '')) || tokens.has(cookies(req)['suwayomi-server-token']);
+  if (authMode === 'simple') return sessions.has(cookies(req).JSESSIONID);
+  return true;
+}
 function png(w, h, draw) {
   const crcT = []; for (let n = 0; n < 256; n++) { let c = n; for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1; crcT[n] = c >>> 0; }
   const crc = (b) => { let c = 0xffffffff; for (const x of b) c = crcT[(c ^ x) & 255] ^ (c >>> 8); return (c ^ 0xffffffff) >>> 0; };
@@ -69,6 +84,31 @@ http.createServer(async (req, res) => {
   const body = Buffer.concat(chunks).toString();
   calls.push(`${req.method} ${req.url}`);
   if (process.env.MOCK_LOG) console.log(req.method, req.url, body.slice(0, 80));
+  if (req.url === '/mock/expire') { tokens.clear(); sessions.clear(); res.writeHead(200); return res.end(); }
+  if (req.url === '/login.html' && req.method === 'POST') {
+    const f = new URLSearchParams(body);
+    if (authMode === 'simple' && f.get('user') === USER && f.get('pass') === PASS) {
+      const id = `s${++issued}`; sessions.add(id);
+      res.writeHead(303, { location: '/', 'set-cookie': `JSESSIONID=${id}; Path=/; HttpOnly` }); return res.end();
+    }
+    res.writeHead(200, { 'content-type': 'text/html' }); return res.end('<html>login</html>');
+  }
+  if (authMode === 'basic' && !signedIn(req)) { res.writeHead(401, { 'www-authenticate': 'Basic realm="Suwayomi"' }); return res.end(); }
+  if (req.url === '/api/graphql' && req.method === 'POST') {
+    const q0 = JSON.parse(body);
+    if (q0.query.includes('login(')) {
+      const v0 = q0.variables || {};
+      res.writeHead(200, { 'content-type': 'application/json' });
+      if (authMode !== 'jwt') return res.end(JSON.stringify({ errors: [{ message: 'UI login is not enabled' }] }));
+      if (v0.username !== USER || v0.password !== PASS) return res.end(JSON.stringify({ errors: [{ message: unauthorized }] }));
+      const t = `t${++issued}`; tokens.add(t);
+      return res.end(JSON.stringify({ data: { login: { accessToken: t, refreshToken: `r${issued}` } } }));
+    }
+    if (!q0.query.includes('aboutServer') && !signedIn(req)) {
+      res.writeHead(200, { 'content-type': 'application/json' });
+      return res.end(JSON.stringify({ data: null, errors: [{ message: unauthorized }] }));
+    }
+  } else if (!signedIn(req)) { res.writeHead(401); return res.end(); }
   if (req.url === '/api/graphql' && req.method === 'POST') {
     const q = JSON.parse(body); const v = q.variables || {}; let data;
     if (q.query.includes('aboutServer')) data = { aboutServer: { name: 'Suwayomi-Server', version: 'v2.0-mock' } };
@@ -90,6 +130,7 @@ http.createServer(async (req, res) => {
     }
     else if (q.query.includes('fetchChapters(')) data = { fetchChapters: { chapters: chaptersFor(v.id).map((c) => ({ id: c.id })) } };
     else if (q.query.includes('inLibrary')) data = { categories: { nodes: [{ id: 0, name: 'Default', order: 0 }, { id: 1, name: 'Reading', order: 1 }, { id: 2, name: 'Favorites', order: 2 }, { id: 3, name: 'Empty', order: 3 }] }, mangas: { nodes: mangas } };
+    else if (q.query.trim() === 'query { categories { nodes { id } } }') data = { categories: { nodes: [{ id: 0 }, { id: 1 }, { id: 2 }, { id: 3 }] } };
     else if (q.query.includes('chapters(')) data = { chapters: { nodes: chaptersFor(v.mangaId) } };
     else if (q.query.includes('fetchChapterPages')) { const ch = v.chapterId; data = { fetchChapterPages: { pages: [0, 1, 2, 3, 4].map((i) => `/api/v1/manga/${Math.floor(ch / 100)}/chapter/${ch % 100}/page/${i}`) } }; }
     else if (q.query.includes('updateMangaCategories')) {

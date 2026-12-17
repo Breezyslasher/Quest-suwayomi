@@ -40,13 +40,142 @@ func is_configured() -> bool:
 	return not base_url().is_empty()
 
 
+## How the server wants you signed in, found by sign_in() the way Suwayomi's
+## auth modes work:
+##   "none"     no login
+##   "jwt"      UI login: the login mutation hands out a token, sent as a
+##              Bearer header and the suwayomi-server-token cookie
+##   "session"  simple login: POST /login.html gives a session cookie
+##   "basic"    HTTP Basic on every request
+## "" until known for this server and login.
+var auth_mode := ""
+var _token := ""
+var _cookie := ""
+## Server, username and password the sign-in above belongs to.
+var _auth_key := ""
+var _signing_in := false
+var _sign_in_error := ""
+signal _signed_in
+
+## A query only a signed-in user may make (aboutServer is open to anyone).
+const PROTECTED_QUERY := "query { categories { nodes { id } } }"
+const LOGIN_MUTATION := "mutation Login($username: String!, $password: String!) { login(input: { username: $username, password: $password }) { accessToken refreshToken } }"
+
+
+func _key() -> String:
+	return "%s|%s|%s" % [base_url(), Settings.username(), Settings.password()]
+
+
 func auth_headers() -> PackedStringArray:
 	var headers := PackedStringArray()
-	var user := Settings.username()
-	if not user.is_empty():
-		var token := Marshalls.utf8_to_base64("%s:%s" % [user, Settings.password()])
-		headers.append("Authorization: Basic " + token)
+	var mode := auth_mode if _auth_key == _key() else ""
+	match mode:
+		"none":
+			pass
+		"jwt":
+			headers.append("Authorization: Bearer " + _token)
+			headers.append("Cookie: suwayomi-server-token=" + _token)
+		"session":
+			headers.append("Cookie: " + _cookie)
+		_:
+			var user := Settings.username()
+			if not user.is_empty():
+				var basic := Marshalls.utf8_to_base64("%s:%s" % [user, Settings.password()])
+				headers.append("Authorization: Basic " + basic)
 	return headers
+
+
+## Work out how the active server wants you signed in and sign in (again,
+## with `force`). Returns "" or why it failed. Calls made meanwhile wait.
+func sign_in(force: bool = false) -> String:
+	if _signing_in:
+		await _signed_in
+		return _sign_in_error
+	if not force and auth_mode != "" and _auth_key == _key():
+		return ""
+	_signing_in = true
+	_sign_in_error = await _detect_and_sign_in()
+	_signing_in = false
+	_signed_in.emit()
+	return _sign_in_error
+
+
+func _detect_and_sign_in() -> String:
+	var url := base_url()
+	var user := Settings.username()
+	var pass_word := Settings.password()
+	_auth_key = _key()
+	_token = ""
+	_cookie = ""
+	# Open to anyone? Then send no login at all.
+	auth_mode = "none"
+	var open := await _raw_graphql(url, PROTECTED_QUERY, {}, PackedStringArray(), 15.0)
+	if open.error.is_empty():
+		Diag.log("sign-in: the server needs no login")
+		return ""
+	if not open.reachable:
+		auth_mode = ""
+		return open.error
+	if user.is_empty():
+		auth_mode = ""
+		return "Suwayomi wants a username and password"
+	# UI login: a token from the login mutation.
+	var login := await _raw_graphql(url, LOGIN_MUTATION, {"username": user, "password": pass_word}, PackedStringArray(), 15.0)
+	var tokens: Variant = (login.data as Dictionary).get("login")
+	if typeof(tokens) == TYPE_DICTIONARY and not str(tokens.get("accessToken", "")).is_empty():
+		_token = str(tokens.accessToken)
+		auth_mode = "jwt"
+		if await _signed_in_ok(url):
+			Diag.log("sign-in: UI login (token)")
+			return ""
+	# Simple login: a session cookie from the login form.
+	var form := "user=%s&pass=%s" % [user.uri_encode(), pass_word.uri_encode()]
+	var res := await http(url + "/login.html", HTTPClient.METHOD_POST, PackedStringArray(["Content-Type: application/x-www-form-urlencoded"]), form, 15.0, false)
+	var cookie := _session_cookie(res.get("headers", PackedStringArray()))
+	if int(res.code) >= 300 and int(res.code) < 400 and not cookie.is_empty():
+		_cookie = cookie
+		auth_mode = "session"
+		if await _signed_in_ok(url):
+			Diag.log("sign-in: simple login (session cookie)")
+			return ""
+	# Basic auth.
+	_cookie = ""
+	_token = ""
+	auth_mode = "basic"
+	if await _signed_in_ok(url):
+		Diag.log("sign-in: basic auth")
+		return ""
+	auth_mode = ""
+	return "Suwayomi didn't accept that username and password"
+
+
+func _signed_in_ok(url: String) -> bool:
+	var res := await _raw_graphql(url, PROTECTED_QUERY, {}, auth_headers(), 15.0)
+	return res.error.is_empty()
+
+
+## The name=value part of the session cookie in a Set-Cookie header.
+static func _session_cookie(headers: PackedStringArray) -> String:
+	for h in headers:
+		if h.to_lower().begins_with("set-cookie:"):
+			var value := h.substr(11).strip_edges().get_slice(";", 0)
+			if not value.is_empty():
+				return value
+	return ""
+
+
+## A server error fit to show: the first line, without a Java stack trace.
+static func friendly_error(message: String) -> String:
+	if message.contains("Unauthorized") or message.contains("UnauthorizedException"):
+		return "Suwayomi wants you signed in: check the username and password"
+	var line := message.strip_edges().get_slice("\n", 0).strip_edges()
+	if line.length() > 160:
+		line = line.substr(0, 157) + "..."
+	return line
+
+
+static func _is_auth_error(res: Dictionary) -> bool:
+	return int(res.get("code", 0)) == 401 or str(res.get("raw_error", "")).contains("Unauthorized")
 
 
 func absolute(path: String) -> String:
@@ -57,13 +186,16 @@ func absolute(path: String) -> String:
 
 ## One HTTP round trip, at most MAX_REQUESTS at a time.
 ## Returns {"ok": bool, "code": int, "body": PackedByteArray, "error": String}.
-func http(url: String, method: int = HTTPClient.METHOD_GET, headers: PackedStringArray = PackedStringArray(), body: String = "", timeout: float = 30.0) -> Dictionary:
+## Returns {"ok", "code", "body", "headers", "error"}; `follow` false keeps a
+## redirect as the answer (its Set-Cookie is what a login form gives).
+func http(url: String, method: int = HTTPClient.METHOD_GET, headers: PackedStringArray = PackedStringArray(), body: String = "", timeout: float = 30.0, follow: bool = true) -> Dictionary:
 	while _active >= MAX_REQUESTS:
 		await get_tree().process_frame
 	_active += 1
 	var req := HTTPRequest.new()
 	req.timeout = timeout
 	req.use_threads = true
+	req.max_redirects = 8 if follow else 0
 	add_child(req)
 	var err := req.request(url, headers, method, body)
 	if err != OK:
@@ -75,15 +207,18 @@ func http(url: String, method: int = HTTPClient.METHOD_GET, headers: PackedStrin
 	_active -= 1
 	var result: int = res[0]
 	var code: int = res[1]
+	var got_headers: PackedStringArray = res[2]
 	var bytes: PackedByteArray = res[3]
+	if not follow and code >= 300 and code < 400:
+		return {"ok": false, "code": code, "body": bytes, "headers": got_headers, "error": "Redirected"}
 	if result != HTTPRequest.RESULT_SUCCESS:
-		return {"ok": false, "code": code, "body": bytes, "error": _result_text(result)}
+		return {"ok": false, "code": code, "body": bytes, "headers": got_headers, "error": _result_text(result)}
 	if code < 200 or code >= 300:
 		var why := "Server answered HTTP %d" % code
 		if code == 401:
 			why = "Suwayomi wants a username and password"
-		return {"ok": false, "code": code, "body": bytes, "error": why}
-	return {"ok": true, "code": code, "body": bytes, "error": ""}
+		return {"ok": false, "code": code, "body": bytes, "headers": got_headers, "error": why}
+	return {"ok": true, "code": code, "body": bytes, "headers": got_headers, "error": ""}
 
 
 static func _result_text(result: int) -> String:
@@ -101,24 +236,54 @@ static func _result_text(result: int) -> String:
 ## GraphQL call against `url` (defaults to the active server).
 ## Returns {"data": Dictionary, "error": String}.
 func graphql(query: String, variables: Dictionary = {}, timeout: float = 30.0, url: String = "") -> Dictionary:
-	var target := (url if not url.is_empty() else base_url()) + "/api/graphql"
-	var headers := auth_headers()
-	headers.append("Content-Type: application/json")
+	# Calls to the active server sign in first, and once more if the login
+	# has expired meanwhile.
+	var active := url.is_empty()
+	if active and Settings.username() != "" and (auth_mode == "" or _auth_key != _key()):
+		var err := await sign_in()
+		if not err.is_empty():
+			return {"data": {}, "error": err}
+	var target := url if not url.is_empty() else base_url()
+	var res := await _raw_graphql(target, query, variables, auth_headers(), timeout)
+	if active and _is_auth_error(res):
+		if Settings.username().is_empty():
+			return {"data": {}, "error": "Suwayomi wants a username and password"}
+		var err := await sign_in(true)
+		if not err.is_empty():
+			return {"data": {}, "error": err}
+		res = await _raw_graphql(target, query, variables, auth_headers(), timeout)
+	return {"data": res.data, "error": res.error}
+
+
+## One GraphQL round trip. Returns {"data", "error" (fit to show),
+## "raw_error", "code", "reachable"}.
+func _raw_graphql(url: String, query: String, variables: Dictionary, headers: PackedStringArray, timeout: float) -> Dictionary:
+	var h := headers.duplicate()
+	h.append("Content-Type: application/json")
 	var body := JSON.stringify({"query": query, "variables": variables})
-	var res := await http(target, HTTPClient.METHOD_POST, headers, body, timeout)
+	var res := await http(url + "/api/graphql", HTTPClient.METHOD_POST, h, body, timeout)
+	var out := {"data": {}, "error": "", "raw_error": "", "code": int(res.code), "reachable": int(res.code) > 0}
 	if not res.ok:
-		return {"data": {}, "error": res.error}
+		out.error = res.error
+		out.raw_error = res.error
+		return out
 	var parsed: Variant = JSON.parse_string((res.body as PackedByteArray).get_string_from_utf8())
 	if typeof(parsed) != TYPE_DICTIONARY:
-		return {"data": {}, "error": "That doesn't look like a Suwayomi server"}
+		out.error = "That doesn't look like a Suwayomi server"
+		return out
 	var data: Variant = parsed.get("data")
-	if typeof(data) != TYPE_DICTIONARY:
-		var errors: Variant = parsed.get("errors")
+	var errors: Variant = parsed.get("errors")
+	if typeof(data) != TYPE_DICTIONARY or (typeof(errors) == TYPE_ARRAY and not errors.is_empty() and str(errors).contains("Unauthorized")):
 		var msg := "Suwayomi returned no data"
 		if typeof(errors) == TYPE_ARRAY and not errors.is_empty() and typeof(errors[0]) == TYPE_DICTIONARY:
 			msg = str(errors[0].get("message", msg))
-		return {"data": {}, "error": msg}
-	return {"data": data, "error": ""}
+		out.raw_error = msg
+		out.error = friendly_error(msg)
+		if typeof(data) == TYPE_DICTIONARY:
+			out.data = data
+		return out
+	out.data = data
+	return out
 
 
 ## Library categories and the series in them.

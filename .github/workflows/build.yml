@@ -69,6 +69,9 @@ jobs:
         run: |
           set -euo pipefail
           node tests/mock_suwayomi.mjs 4599 &
+          node tests/mock_suwayomi.mjs 4601 basic &
+          node tests/mock_suwayomi.mjs 4602 jwt &
+          node tests/mock_suwayomi.mjs 4603 simple &
           sleep 1
           timeout 300 godot --headless --path . res://tests/test_api.tscn 2>&1 | tee test.log
           grep -q "^0 failure" test.log

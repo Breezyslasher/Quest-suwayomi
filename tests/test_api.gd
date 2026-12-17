@@ -84,6 +84,7 @@ func _ready() -> void:
 	check((Library.shelves[0].mangas as Array).has(mover), "and it's on the Library shelf")
 
 	await _test_stores()
+	await _test_auth()
 
 	var bad := ImageCache.decode_image(PackedByteArray([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]), 512)
 	check(bad == null, "garbage bytes are rejected, not crashed on")
@@ -159,3 +160,38 @@ func _test_volume_covers(mangas: Array) -> void:
 	check(VC.pick_cover(covers, 9.0, "ja") == "v3ja", "beyond the last cover uses the last")
 	check(VC.estimate_volume(covers, 20.0, 30) == 2.0, "estimate spreads chapters over volumes")
 	check(VC.match_key({7: 5, 2: 9}) == "al:9", "AniList is the preferred cache key")
+
+
+## Signing in to servers in each of Suwayomi's auth modes (mock servers on
+## 4601 basic, 4602 UI login, 4603 simple login): found by itself, the library
+## loads, covers load, an expired login is renewed, and a wrong password
+## gives a short message instead of a stack trace.
+func _test_auth() -> void:
+	var saved_profiles := Settings.profiles.duplicate(true)
+	var saved_active := Settings.active_profile
+	var modes := {4601: "basic", 4602: "jwt", 4603: "session"}
+	for port: int in modes:
+		var url := "http://127.0.0.1:%d" % port
+		var want: String = modes[port]
+		Settings.use_server(url, "reader", "s3cret")
+		var err := await Api.sign_in(true)
+		check(err.is_empty() and Api.auth_mode == want, "%s: signs in by itself (%s, %s)" % [want, Api.auth_mode, err])
+		var lib := await Api.fetch_library()
+		check(lib.error.is_empty() and lib.mangas.size() == 12, "%s: the library loads (%s)" % [want, lib.error])
+		var cover := await Api.http(url + "/api/v1/manga/1/thumbnail", HTTPClient.METHOD_GET, Api.auth_headers())
+		check(cover.ok, "%s: covers load with the login" % want)
+		if want != "basic":
+			await Api.http(url + "/mock/expire")
+			lib = await Api.fetch_library()
+			check(lib.error.is_empty() and lib.mangas.size() == 12, "%s: an expired login is renewed (%s)" % [want, lib.error])
+		Settings.use_server(url, "reader", "wrong")
+		lib = await Api.fetch_library()
+		check(not lib.error.is_empty() and not lib.error.contains("\tat ") and lib.error.length() < 120, "%s: a wrong password says so briefly: %s" % [want, lib.error])
+		Settings.use_server(url, "", "")
+		lib = await Api.fetch_library()
+		check(lib.error.contains("username and password") and lib.error.length() < 120, "%s: no login asks for one: %s" % [want, lib.error])
+	check(Api.friendly_error("suwayomi.tachidesk.server.user.UnauthorizedException: Unauthorized\n\tat graphql.GraphQL.execute") == "Suwayomi wants you signed in: check the username and password", "a stack trace becomes one line")
+	Settings.use_server("127.0.0.1:4599")
+	Settings.profiles = saved_profiles
+	Settings.active_profile = saved_active
+	Settings.save_settings()

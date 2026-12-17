@@ -144,8 +144,13 @@ func _bytes(url: String, dir: String = DISK_DIR) -> PackedByteArray:
 		if not cached.is_empty():
 			return cached
 	# Your Suwayomi login only ever goes to your Suwayomi server.
-	var headers := Api.auth_headers() if url.begins_with(Api.base_url()) else PackedStringArray(["User-Agent: " + VolumeCovers.USER_AGENT])
+	var ours := url.begins_with(Api.base_url())
+	var headers := Api.auth_headers() if ours else PackedStringArray(["User-Agent: " + VolumeCovers.USER_AGENT])
 	var res := await Api.http(url, HTTPClient.METHOD_GET, headers, "", 60.0)
+	if ours and int(res.code) == 401 and not Settings.username().is_empty():
+		# The login ran out: sign in again and ask once more.
+		if (await Api.sign_in(true)).is_empty():
+			res = await Api.http(url, HTTPClient.METHOD_GET, Api.auth_headers(), "", 60.0)
 	if not res.ok:
 		return PackedByteArray()
 	var bytes: PackedByteArray = res.body

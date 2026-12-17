@@ -18,7 +18,10 @@ from the latest run under **Actions → Build → Artifacts**, then sideload the
 1. Put the headset on: a **Connect to Suwayomi** panel appears.
 2. Press **Find my server** to scan your Wi-Fi, or type the address
    (e.g. `192.168.1.50`; port 4567 is added for you). Username and password are
-   only needed if your server has basic auth on.
+   only needed if your server has a login turned on. The app works out which
+   kind by itself, the way Suwayomi's auth modes work: UI login (it signs in and
+   keeps a token, signing in again when it runs out), simple login (a session
+   cookie) or basic auth.
 3. **Connect**. Your shelves fill with your library.
 
 ## Controls
