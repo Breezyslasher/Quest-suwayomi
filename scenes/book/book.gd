@@ -12,6 +12,9 @@ enum State { SHELVED, HELD, FLOATING, RETURNING, DROPPED }
 const BOOK_LAYER := 2
 ## Paper and board, kg per cubic metre: a slim volume weighs about 300 g.
 const DENSITY := 600.0
+## How far forward of the fist the centre of a book held by its spine sits:
+## the hand holds the bottom of the spine.
+const SPINE_HOLD_SHIFT := 0.06
 ## Let go of a book this close to its slot and it slides back in.
 const SHELVE_DISTANCE := 0.22
 const WIDTH := 0.128
@@ -654,7 +657,12 @@ static func palm_hold(left: bool, by_spine: bool = true) -> Transform3D:
 	var by := Vector3(0, 0, -1)  # top of the book: forward, out of the fist
 	var bz := bx.cross(by)
 	# The gripped edge 1.2 cm inside the fist; the rest of the book out of the palm.
-	return Transform3D(Basis(bx, by, bz), out * (WIDTH / 2.0 - 0.012))
+	var pos := out * (WIDTH / 2.0 - 0.012)
+	if by_spine:
+		# Held low on the spine, like a real book, so the fist covers only its
+		# foot and the title above stays in view.
+		pos += by * SPINE_HOLD_SHIFT
+	return Transform3D(Basis(bx, by, bz), pos)
 
 
 ## The hand's speed and spin, smoothed, so a dropped book carries on moving.
