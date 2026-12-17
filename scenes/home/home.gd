@@ -245,12 +245,17 @@ func _fill_shelves() -> void:
 		queue.append_array(bc.slots())
 	Diag.log("room %.1f m, %d bookcases, placing %d books" % [size, cases.size(), queue.size()])
 	var made := 0
+	var prev: Book = null
 	var frame_start := Time.get_ticks_usec()
 	for slot in queue:
 		if gen != _generation:
 			return  # the room was rebuilt meanwhile
 		var book := Book.new()
 		book.setup(slot[0], slot[1], slot[2])
+		if prev != null and not bool(slot[2].front):
+			book.shelf_prev = prev
+			prev.shelf_next = book
+		prev = book
 		books_root.add_child(book)
 		made += 1
 		# A few books per frame, within a slice of the frame's time, so the

@@ -36,6 +36,7 @@ func _ready() -> void:
 	check(body != null and body.collision_mask == 1, "body only collides with walls and floor")
 	await _test_spines()
 	await _test_physics()
+	await _test_neighbours()
 	print("%d failure(s)" % failures)
 	get_tree().quit(1 if failures > 0 else 0)
 
@@ -62,6 +63,34 @@ func _test_spines() -> void:
 	check(book._badge.position.y > Book.HEIGHT / 2.0, "unread tab sits above the book")
 	Settings.spine_style = saved
 	book.queue_free()
+
+
+## Taking a book off a shelf shows the covers of the books either side.
+func _test_neighbours() -> void:
+	var world := Node3D.new()
+	add_child(world)
+	var row: Array[Book] = []
+	for i in 3:
+		var b := Book.new()
+		var ends := {"front": i == 0, "back": i == 2}
+		b.setup({"id": 10 + i, "title": "N%d" % i, "thumbnail": "", "chapter_count": 10}, Transform3D(Basis.IDENTITY, Vector3(5 + i * 0.03, 1.2, 0)), ends)
+		if i > 0:
+			b.shelf_prev = row[i - 1]
+			row[i - 1].shelf_next = b
+		world.add_child(b)
+		row.append(b)
+	await get_tree().process_frame
+	check(not row[0]._back_parts[0].visible and not row[2]._front_parts[0].visible, "on the shelf, covers pressed together aren't drawn")
+	var hand := Node3D.new()
+	world.add_child(hand)
+	row[1].grab(hand, null)
+	check(row[0]._back_parts[0].visible and row[2]._front_parts[0].visible, "take the middle book and its neighbours' covers show")
+	row[1].return_to_shelf()
+	await get_tree().create_timer(0.7).timeout
+	await get_tree().process_frame
+	check(row[1].state == Book.State.SHELVED, "it goes back")
+	check(not row[0]._back_parts[0].visible and not row[2]._front_parts[0].visible, "and the neighbours' covers are hidden again")
+	world.queue_free()
 
 
 ## Letting go of a closed book drops it; it lands and stays. Near its slot

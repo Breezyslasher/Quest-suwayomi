@@ -36,7 +36,20 @@ static var _page_edge: ShaderMaterial
 
 var manga: Dictionary = {}
 var thickness := 0.025
-var state := State.SHELVED
+var state := State.SHELVED:
+	set(v):
+		var moved := (state == State.SHELVED) != (v == State.SHELVED)
+		state = v
+		if moved:
+			# Leaving or coming back to the shelf uncovers or covers the
+			# neighbours' covers.
+			for b: Book in [shelf_prev, shelf_next]:
+				if is_instance_valid(b):
+					b._apply_detail()
+## The books either side on the same shelf run: the front cover faces
+## shelf_prev, the back cover shelf_next (null at a row end).
+var shelf_prev: Book
+var shelf_next: Book
 var is_open := false
 ## Where it lives on the shelf (global).
 var home: Transform3D
@@ -166,10 +179,22 @@ func _set_full_detail(on: bool) -> void:
 	if on == _full_detail:
 		return
 	_full_detail = on
+	_apply_detail()
+
+
+## A cover shows when the book is off the shelf, at a row end, or when the
+## neighbour pressed against it has been taken out.
+func _apply_detail() -> void:
+	var front := _full_detail or bool(_ends.get("front", true)) or _gone(shelf_prev)
+	var back := _full_detail or bool(_ends.get("back", true)) or _gone(shelf_next)
 	for n in _front_parts:
-		n.visible = on or bool(_ends.get("front", true))
+		n.visible = front
 	for n in _back_parts:
-		n.visible = on or bool(_ends.get("back", true))
+		n.visible = back
+
+
+static func _gone(b: Book) -> bool:
+	return b != null and (not is_instance_valid(b) or b.state != State.SHELVED)
 
 
 ## Shared by every book: the page lines are drawn in the block's own
