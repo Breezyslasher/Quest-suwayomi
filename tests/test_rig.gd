@@ -66,11 +66,15 @@ func _test_spines() -> void:
 	book.queue_free()
 
 
-## Put a book on another bookcase and it goes there (and back again when
-## the server says no, as here with no server set up).
+## Put a book on another bookcase and it goes there; if the server says
+## no, it goes back.
 func _test_reshelve() -> void:
 	var home := HomeRoom.new()
 	add_child(home)
+	var answer := {"categories": [2], "error": ""}
+	home.move_on_server = func(_id: int, _from: int, _to: int) -> Dictionary:
+		await get_tree().create_timer(0.1).timeout
+		return answer
 	var mk := func(id: int, title: String) -> Dictionary:
 		return {"id": id, "title": title, "thumbnail": "", "chapter_count": 10, "categories": []}
 	home.build([
@@ -86,7 +90,8 @@ func _test_reshelve() -> void:
 	var c_home := reading.books[2].home
 	var hand := Node3D.new()
 	home.add_child(hand)
-	hand.global_position = done.to_global(Vector3(0.2, 1.0, Bookcase.DEPTH / 2.0 + 0.1))
+	var at_done := done.to_global(Vector3(0.2, 1.0, Bookcase.DEPTH / 2.0 + 0.1))
+	hand.global_position = at_done
 	book.grab(hand, null)
 	for i in 30:
 		await get_tree().process_frame
@@ -98,7 +103,20 @@ func _test_reshelve() -> void:
 	check(reading.books.size() == 2 and reading.books[1].home.origin.distance_to(c_home.origin) > 0.01, "the books it left close the gap")
 	check(reading.books[0].shelf_next == reading.books[1], "and are neighbours now")
 	await get_tree().create_timer(0.8).timeout
-	check(book.shelf_case == reading and reading.books.size() == 3, "no server: it goes back to its old bookcase")
+	check(book.shelf_case == done and book.manga.categories == [2], "the server agrees: it stays, in the new category")
+
+	# Now the server says no: it goes back.
+	answer.categories = []  # (changed in place: the lambda holds this dictionary)
+	answer.error = "nope"
+	book = reading.books[0]
+	hand.global_position = at_done
+	book.grab(hand, null)
+	for i in 30:
+		await get_tree().process_frame
+	book.drop()
+	check(book.shelf_case == done, "put on the other bookcase")
+	await get_tree().create_timer(0.8).timeout
+	check(book.shelf_case == reading and reading.books.size() == 2 and done.books.size() == 2, "the server says no: it goes back to its old bookcase")
 	check(book.state == Book.State.SHELVED and book.global_position.distance_to(reading.to_global(Vector3.ZERO)) < 2.0, "and sits there again")
 	home.queue_free()
 	Book.reshelve = Callable()

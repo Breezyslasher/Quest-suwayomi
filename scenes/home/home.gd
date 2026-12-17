@@ -308,6 +308,11 @@ func _set_ceiling(energy: float) -> void:
 		l.light_energy = energy
 
 
+## Asks the server to move a series: (manga_id, from_cat, to_cat) ->
+## {"categories", "error"}. Tests swap in their own.
+var move_on_server: Callable = Api.move_manga
+
+
 ## The bookcase at this point, or null.
 func case_at(global_point: Vector3) -> Bookcase:
 	for bc in cases:
@@ -344,7 +349,7 @@ func _move_book(book: Book, source: Bookcase, target: Bookcase) -> void:
 	else:
 		book.return_to_shelf()
 	target.flash("Moving to %s..." % target.title)
-	var res := await Api.move_manga(int(m.id), source.category_id, target.category_id)
+	var res: Dictionary = await move_on_server.call(int(m.id), source.category_id, target.category_id)
 	if not res.error.is_empty():
 		Diag.log("move to '%s' failed: %s" % [target.title, res.error])
 		if fits and is_instance_valid(book) and is_instance_valid(source) and is_instance_valid(target) and book.shelf_case == target:
