@@ -134,24 +134,31 @@ func build(shelves: Array) -> void:
 	for shelf in shelves:
 		var id := int(shelf.get("id", 0))
 		var mangas: Array = shelf.mangas
+		# A category split over several bookcases numbers them: upstairs
+		# first (in spot order), then downstairs.
+		var parts: Array = []  # [spot or null, mangas]
 		for spot: Dictionary in spots:
-			if Settings.upstairs_shelves.get(spot.name, -1) == id:
+			if int(Settings.upstairs_shelves.get(spot.name, -1)) == id and not mangas.is_empty():
 				var n := _fitting(mangas, int(spot.cols))
-				up_pieces.append([spot, {"title": shelf.name, "id": id, "mangas": mangas.slice(0, n), "columns": int(spot.cols)}])
+				parts.append([spot, mangas.slice(0, n)])
 				mangas = mangas.slice(n)
-		if mangas.is_empty():
-			continue
-		var cols := Bookcase.capacity_columns(mangas)
-		var max_cols := 5
-		if cols <= max_cols:
-			pieces.append({"title": shelf.name, "id": id, "mangas": mangas, "columns": cols})
-		else:
-			var per := int(ceil(float(mangas.size()) / ceil(float(cols) / max_cols)))
-			var part := 1
-			for i in range(0, mangas.size(), per):
-				var chunk: Array = mangas.slice(i, i + per)
-				pieces.append({"title": "%s (%d)" % [shelf.name, part], "id": id, "mangas": chunk, "columns": Bookcase.capacity_columns(chunk)})
-				part += 1
+		if not mangas.is_empty():
+			var cols := Bookcase.capacity_columns(mangas)
+			var max_cols := 5
+			if cols <= max_cols:
+				parts.append([null, mangas])
+			else:
+				var per := int(ceil(float(mangas.size()) / ceil(float(cols) / max_cols)))
+				for i in range(0, mangas.size(), per):
+					parts.append([null, mangas.slice(i, i + per)])
+		for i in parts.size():
+			var part_mangas: Array = parts[i][1]
+			var title: String = shelf.name if parts.size() == 1 else "%s (%d)" % [shelf.name, i + 1]
+			if parts[i][0] != null:
+				var spot: Dictionary = parts[i][0]
+				up_pieces.append([spot, {"title": title, "id": id, "mangas": part_mangas, "columns": int(spot.cols)}])
+			else:
+				pieces.append({"title": title, "id": id, "mangas": part_mangas, "columns": Bookcase.capacity_columns(part_mangas)})
 	var total := 0.0
 	for p in pieces:
 		total += Bookcase.width_for(p.columns) + GAP
@@ -649,14 +656,17 @@ func _place_upstairs(spots: Array, up_pieces: Array) -> void:
 ## Put the next category on an upstairs bookcase (one not already up there),
 ## or empty it after the last; then lay the house out again.
 func cycle_upstairs(spot: String) -> void:
-	var taken := {}
-	for k in Settings.upstairs_shelves:
-		if k != spot:
-			taken[int(Settings.upstairs_shelves[k])] = true
+	# A category already upstairs is skipped, unless some of it is still
+	# downstairs: then this bookcase can take more of it.
+	var spots := _upstairs_spots()
 	var order: Array = [-1]
 	for shelf in _shelves:
 		var id := int(shelf.get("id", 0))
-		if not taken.has(id):
+		var room := 0
+		for sp: Dictionary in spots:
+			if sp.name != spot and int(Settings.upstairs_shelves.get(sp.name, -1)) == id:
+				room += int(sp.cols)
+		if room == 0 or _fitting(shelf.mangas, room) < (shelf.mangas as Array).size():
 			order.append(id)
 	var now := int(Settings.upstairs_shelves.get(spot, -1))
 	var i := order.find(now)

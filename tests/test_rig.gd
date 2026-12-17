@@ -672,9 +672,38 @@ func _test_upstairs_shelves(home: HomeRoom, n: int) -> void:
 			pick.press()
 			break
 	check(int(Settings.upstairs_shelves.den) == 5, "treehouse: pressing the sign moves on to the next category (not one already upstairs)")
+	# One really big category: it fills the den's bookcase, numbered parts
+	# carry on downstairs, and it can spread onto a second bookcase upstairs.
+	var orig: Array = home._shelves
+	if n == 10:
+		var big: Array = []
+		for i in 400:
+			big.append({"id": 5000 + i, "title": "x", "thumbnail": "", "chapter_count": 120, "categories": [7]})
+		var big_shelves := [{"id": 7, "name": "Big", "mangas": big}, {"id": 8, "name": "Small", "mangas": [{"id": 9000, "title": "x", "thumbnail": "", "chapter_count": 3, "categories": [8]}]}]
+		Settings.upstairs_shelves = {"den": 7}
+		home.build(big_shelves)
+		var parts := home.cases.filter(func(bc: Bookcase) -> bool: return bc.category_id == 7)
+		var on_shelves := 0
+		var den_part: Bookcase = null
+		for bc: Bookcase in parts:
+			on_shelves += bc.mangas.size()
+			if bc.global_position.y > 2.5:
+				den_part = bc
+		check(on_shelves == 400 and den_part != null and den_part.title == "Big (1)" and parts.size() > 1, "a big category: part 1 upstairs, the rest downstairs (%d parts)" % parts.size())
+		check(den_part != null and Bookcase.capacity_columns(den_part.mangas) <= den_part.columns and not den_part.has_room_for(big[399]), "a big category fills the den's bookcase")
+		var titles := {}
+		for bc: Bookcase in parts:
+			titles[bc.title] = true
+		check(titles.size() == parts.size(), "its parts are numbered, no two the same")
+		home.cycle_upstairs("bedroom")
+		check(int(Settings.upstairs_shelves.get("bedroom", -1)) == 7, "a category with some still downstairs can take a second bookcase upstairs")
+		var up_now := home.cases.filter(func(bc: Bookcase) -> bool: return bc.category_id == 7 and bc.global_position.y > 2.5).size()
+		check(up_now == 2, "and it does")
+		home.cycle_upstairs("bedroom")
+		check(int(Settings.upstairs_shelves.get("bedroom", -1)) == 8, "then the next category")
 	Settings.upstairs_shelves = saved
 	Settings.save_settings()
-	home.build(home._shelves)
+	home.build(orig)
 
 
 func _test_rooms() -> void:
