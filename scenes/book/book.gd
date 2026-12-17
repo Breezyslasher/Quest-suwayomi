@@ -44,7 +44,8 @@ var _open_body: StaticBody3D
 
 
 static func thickness_for(chapter_count: int) -> float:
-	return clampf(0.012 + chapter_count * 0.0009, 0.014, 0.055)
+	# Thick enough that even a short series has a readable spine title.
+	return clampf(0.022 + chapter_count * 0.0008, 0.024, 0.065)
 
 
 func setup(m: Dictionary, shelf_transform: Transform3D) -> void:
@@ -87,8 +88,9 @@ func _ready() -> void:
 	_spine_label = Label3D.new()
 	_spine_label.shaded = false
 	_spine_label.double_sided = false
+	_spine_label.font = Mats.sharp_font()
 	_spine_label.font_size = 64
-	_spine_label.outline_size = 10
+	_spine_label.outline_size = 8
 	_spine_label.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR_WITH_MIPMAPS
 	_spine_label.position = Vector3(0, 0.004, 0.0004)
 	_spine_label.rotation.z = -PI / 2.0
@@ -146,11 +148,11 @@ func _fit_spine_title() -> void:
 	var title := str(manga.get("title", ""))
 	var font := ThemeDB.fallback_font
 	var max_len := HEIGHT * 0.82
-	var max_tall := thickness * 0.62
+	var max_tall := thickness * 0.74
 	var px := max_tall / float(_spine_label.font_size)
 	var width_px := font.get_string_size(title, HORIZONTAL_ALIGNMENT_LEFT, -1, _spine_label.font_size).x
 	if width_px * px > max_len:
-		var min_px := 0.011 / float(_spine_label.font_size)  # ~11 mm tall letters at least
+		var min_px := 0.012 / float(_spine_label.font_size)  # ~12 mm tall letters at least
 		px = maxf(min_px, max_len / width_px)
 		while title.length() > 4 and font.get_string_size(title + "…", HORIZONTAL_ALIGNMENT_LEFT, -1, _spine_label.font_size).x * px > max_len:
 			title = title.left(title.length() - 1)

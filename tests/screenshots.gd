@@ -23,6 +23,13 @@ func _ready() -> void:
 	await _shot("1_room")
 	var player: Player = main.player
 	var cam: Camera3D = player.head
+	# Look at a book from the far end of the room.
+	for b in main.home.books_root.get_children():
+		if b is Book and b.global_position.z < -main.home.size / 2.0 + 0.6:
+			cam.look_at(b.global_transform * Vector3(Book.WIDTH / 2.0, 0, 0))
+			break
+	await _frames(20)
+	await _shot("1b_far")
 	# Look at the back wall's bookcase.
 	cam.rotation = Vector3(-0.05, 0, 0)
 	cam.global_position = Vector3(0, 1.45, -main.home.size / 2.0 + 1.6)
