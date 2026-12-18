@@ -58,6 +58,7 @@ func _ready() -> void:
 	player.head.position = Vector3.ZERO
 	chair.queue_free()
 	await _test_spines()
+	_test_open_spine()
 	await _test_physics()
 	await _test_neighbours()
 	await _test_reshelve()
@@ -92,6 +93,36 @@ func _test_spines() -> void:
 	check(book._badge.position.y > Book.HEIGHT / 2.0, "unread tab sits above the book")
 	Settings.spine_style = saved
 	book.queue_free()
+
+
+## The open book's spine joins both covers at their inner edges, at rest
+## and halfway through opening.
+func _test_open_spine() -> void:
+	var ob := OpenBook.new()
+	add_child(ob)
+	ob.build(0.13, 0.19, Color.GRAY)
+	var t := 0.05
+	ob.dress(Mats.lit(Color.RED), Mats.lit(Color.BLUE), Mats.lit(Color.GREEN), null, null, t)
+	for deg: float in [OpenBook.OPEN_TILT_DEG, 45.0, 90.0]:
+		ob._halves.left.root.rotation.y = deg_to_rad(deg)
+		ob._halves.right.root.rotation.y = deg_to_rad(-deg)
+		ob._shape_spine()
+		var verts: PackedVector3Array = ob._spine.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var ends := [
+			(ob._halves.left.root as Node3D).transform * Vector3(-t / 2.0, 0.095, OpenBook.COVER_Z),
+			(ob._halves.right.root as Node3D).transform * Vector3(t / 2.0, 0.095, OpenBook.COVER_Z),
+		]
+		for e: Vector3 in ends:
+			var near := INF
+			for v: Vector3 in verts:
+				near = minf(near, v.distance_to(e))
+			check(near < 0.0001, "open book at %d deg: spine meets the cover edge %s (off by %.4f)" % [int(deg), e, near])
+		var back := INF
+		for v: Vector3 in verts:
+			back = minf(back, v.z)
+		check(back < OpenBook.COVER_Z - OpenBook.spine_depth(t) * 0.9 or deg > 10.0, "and stands out behind the covers")
+	check(ob._spine.mesh.get_surface_count() == 2, "spine has page edges top and bottom")
+	ob.queue_free()
 
 
 ## Put a book on another bookcase and it goes there; if the server says

@@ -1,0 +1,63 @@
+extends Node
+## Renders an open book from the front, behind, the side and mid-opening.
+##   node tests/mock_suwayomi.mjs 4599 &
+##   godot --path . res://tests/book_shots.tscn -- <out_dir>
+
+var out := "user://book_shots"
+
+
+func _ready() -> void:
+	var args := OS.get_cmdline_user_args()
+	if not args.is_empty():
+		out = args[0]
+	DirAccess.make_dir_recursive_absolute(out)
+	Settings.use_server("127.0.0.1:4599")
+	var main: Node3D = load("res://scenes/main.tscn").instantiate()
+	add_child(main)
+	await Library.loaded
+	await _frames(20)
+	main.player.gravity = false
+	var cam: Camera3D = main.player.head
+	var book: Book = null
+	for n: Node in get_tree().get_nodes_in_group("books") if not get_tree().get_nodes_in_group("books").is_empty() else main.find_children("Book_*", "", true, false):
+		if n is Book and int((n as Book).manga.get("chapter_count", 0)) > 10:
+			book = n
+			break
+	if book == null:
+		for n: Node in main.find_children("Book_*", "", true, false):
+			book = n
+			break
+	print("book ", book.name, " t=", book.thickness)
+	var at := Vector3(0, 1.4, 0)
+	book.global_transform = Transform3D(Basis(), at)
+	book.open()
+	book.float_here()
+	book.global_transform = Transform3D(Basis(), at)
+	await _frames(3)
+	cam.global_position = at + Vector3(0.15, 0.05, -0.35)
+	cam.look_at(at)
+	await _shot("opening")
+	await _wait(1.0)
+	var views := {"front": Vector3(0, 0, 0.7), "back": Vector3(0, 0, -0.7), "side": Vector3(0.3, 0.05, -0.12), "back_angle": Vector3(0.35, 0.15, -0.45), "top": Vector3(0.0, 0.32, -0.02)}
+	for v: String in views:
+		cam.global_position = at + (views[v] as Vector3)
+		cam.look_at(at, Vector3.UP if v != "top" else Vector3.FORWARD)
+		await _frames(3)
+		print(v, " book at ", book.global_position)
+		await _shot(v)
+	get_tree().quit(0)
+
+
+func _frames(n: int) -> void:
+	for i in n:
+		await get_tree().process_frame
+
+
+func _wait(s: float) -> void:
+	await get_tree().create_timer(s).timeout
+
+
+func _shot(name: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(out.path_join(name + ".png"))
+	print("shot ", name)
