@@ -37,6 +37,10 @@ var _stick_free := {"left": true, "right": true}
 var _desktop_cam: Camera3D
 var _yaw := 0.0
 var _pitch := 0.0
+## VR: whether the headset is on and the app has focus, and the last place
+## you stood while it was (put back there when you put the headset back on).
+var _focused := true
+var _last_spot := Transform3D()
 
 
 func _ready() -> void:
@@ -46,6 +50,14 @@ func _ready() -> void:
 		get_viewport().use_xr = true
 		DisplayServer.window_set_vsync_mode(DisplayServer.VSYNC_DISABLED)
 		_build_xr()
+		# Taking the headset off pauses the app, but the headset keeps being
+		# tracked: set down on a table or carried about, the view walks into
+		# a wall or under the floor, and the headset may recenter on its way
+		# back on. Put the view back where you were when you return.
+		xr.session_visible.connect(_on_unfocused)
+		xr.session_stopping.connect(_on_unfocused)
+		xr.session_focussed.connect(_on_focused)
+		xr.pose_recentered.connect(_on_recentered)
 	else:
 		_build_desktop()
 	Settings.changed.connect(apply_comfort)
@@ -210,16 +222,55 @@ func sit(seat: Seat) -> void:
 		# The body would fall or push out of the chair: hold it still, and
 		# walking and teleporting with it, while sitting.
 		_set_moving(false)
-		var cam := head as Node3D
-		var turn := t.basis.get_euler().y - cam.global_rotation.y
-		origin.global_transform = Transform3D(Basis(Vector3.UP, turn), Vector3.ZERO) * origin.global_transform
-		origin.global_position += (t.origin + Vector3(0, SEATED_EYE, 0)) - cam.global_position
+		_xr_seat_view(t)
 	else:
 		_desktop_cam.global_position = t.origin + Vector3(0, SEATED_EYE, 0)
 		_yaw = t.basis.get_euler().y
 		_pitch = -0.1
 		_desktop_cam.rotation = Vector3(_pitch, _yaw, 0)
 	_fall = 0.0
+
+
+## VR: put your eyes at a seated height on seat transform `t`, facing its way.
+func _xr_seat_view(t: Transform3D) -> void:
+	var cam := head as Node3D
+	var turn := t.basis.get_euler().y - cam.global_rotation.y
+	origin.global_transform = Transform3D(Basis(Vector3.UP, turn), Vector3.ZERO) * origin.global_transform
+	origin.global_position += (t.origin + Vector3(0, SEATED_EYE, 0)) - cam.global_position
+
+
+## The headset came off (or another app took focus): stop walking so the
+## body isn't dragged about while nobody's wearing it.
+func _on_unfocused() -> void:
+	if not _focused:
+		return
+	_focused = false
+	_set_moving(false)
+
+
+## The headset is back on: put your view back where you were standing (or
+## sitting), facing the way you were.
+func _on_focused() -> void:
+	if _focused:
+		return
+	_focused = true
+	_restore_view()
+
+
+## The headset recentered its tracking (holding the Meta button, or on its
+## own after being put back on): keep you where you were in the room.
+func _on_recentered() -> void:
+	XRServer.center_on_hmd(XRServer.RESET_BUT_KEEP_TILT, true)
+	_restore_view()
+
+
+func _restore_view() -> void:
+	if seated != null:
+		_xr_seat_view(seated.sit_transform())
+		return
+	if _last_spot != Transform3D():
+		_xr_place_direct(_last_spot)
+	_set_moving(true)
 
 
 ## Get up: onto the floor in front of the seat.
@@ -308,6 +359,11 @@ func _unhandled_input(event: InputEvent) -> void:
 
 
 func _process(delta: float) -> void:
+	if xr_active and _focused and seated == null and _body != null and on_ladder == null:
+		# Remember where you stand, for when the headset comes off and back on.
+		var b := _body as Node3D
+		if b.get("on_ground"):
+			_last_spot = Transform3D(Basis(Vector3.UP, (head as Node3D).global_rotation.y), b.global_position)
 	if is_seated():
 		# Walk to get up: the left stick (unless it's turning a book's
 		# pages), or WASD on the desktop. Pressing the seat again works too.

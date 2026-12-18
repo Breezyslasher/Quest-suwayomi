@@ -277,90 +277,111 @@ func _shape_spine() -> void:
 	# How far shut, 0 lying open to 1 closed.
 	var tilt := deg_to_rad(OPEN_TILT_DEG)
 	var shut := clampf(((al - ar) / 2.0 - tilt) / (PI / 2.0 - tilt), 0.0, 1.0)
-	# Where the spine leaves each cover: at the covers' edges when open; as it
-	# shuts the covers reach on to the corners (the strip between is cover).
+	# Where the covers end next to the spine: at their edges when open; as it
+	# shuts they reach on to the gutter corners (the strip between is cover).
 	var attach := inner * (1.0 - shut)
 	var zs := {"left": side_z("left") - 0.0002, "right": side_z("right") - 0.0002}
 	var p0 := on_half("left", Vector3(-attach, 0, zs.left))
 	var c0 := on_half("left", Vector3(0, 0, zs.left))
 	var c1 := on_half("right", Vector3(0, 0, zs.right))
 	var p3 := on_half("right", Vector3(attach, 0, zs.right))
-	var path: Array[Vector3] = [p0]
-	for q: Vector3 in [c0, c1, p3]:
-		if q.distance_to(path[path.size() - 1]) > 0.00001:
-			path.append(q)
-	var total := 0.0
-	for i in path.size() - 1:
-		total += path[i].distance_to(path[i + 1])
+	# The spine itself is a flat board as wide as the book is thick, as on the
+	# shelf. It faces straight out behind the gutter and sits just behind
+	# both gutter corners; shut, it is exactly the closed book's spine.
+	var out_l := (_halves.left.root as Node3D).basis * Vector3(-1, 0, 0)
+	var out_r := (_halves.right.root as Node3D).basis * Vector3(1, 0, 0)
+	var d := -(out_l + out_r)
+	d.y = 0.0
+	d = d.normalized() if d.length() > 0.0001 else Vector3(0, 0, -1)
+	var across := d.cross(Vector3.UP).normalized()
+	if across.dot(c1 - c0 + p3 - p0) < 0.0:
+		across = -across
+	var mid := (c0 + c1) / 2.0
+	var back := maxf(maxf((c0 - mid).dot(d), (c1 - mid).dot(d)), 0.0)
+	var centre := mid + d * back
+	var width := side_depth("left") + side_depth("right")
+	var q0 := centre - across * width / 2.0
+	var q1 := centre + across * width / 2.0
+	var top := page_h / 2.0
+	var inside := mid - d * 0.02
+	var mesh := ArrayMesh.new()
+	# Surface 0: the spine board, its picture left (u 1) to right (u 0).
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var top := page_h / 2.0
-	var run := 0.0
-	for i in path.size() - 1:
-		var a := path[i]
-		var b := path[i + 1]
-		var n := Vector3.UP.cross(b - a).normalized()
-		# Seen from behind, the back cover's side is on the viewer's right.
-		var u0 := 1.0 - run / maxf(total, 0.00001)
-		run += a.distance_to(b)
-		var u1 := 1.0 - run / maxf(total, 0.00001)
-		var quad := [
-			[a + Vector3(0, top, 0), Vector2(u0, 0)],
-			[a - Vector3(0, top, 0), Vector2(u0, 1)],
-			[b - Vector3(0, top, 0), Vector2(u1, 1)],
-			[b + Vector3(0, top, 0), Vector2(u1, 0)],
-		]
-		for j: int in [0, 1, 2, 0, 2, 3]:
-			st.set_normal(n)
-			st.set_uv(quad[j][1])
-			st.add_vertex(quad[j][0])
-	var mesh := st.commit()
-	# Page edges fill it at the top and bottom, a little inside the covers.
+	_face_quad(st, q0, q1, top, d, 1.0, 0.0)
+	st.commit(mesh)
+	# Surface 1: page edges fill the top and bottom, a little inside.
+	var outline: Array[Vector3] = [p0, q0, q1, p3, c1, c0]
+	var hub := Vector3.ZERO
+	for q: Vector3 in outline:
+		hub += q / outline.size()
 	var cap := SurfaceTool.new()
 	cap.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var mid := (p0 + p3) / 2.0
 	for y: float in [top - 0.003, -top + 0.003]:
 		var up := Vector3(0, signf(y), 0)
-		for i in path.size() - 1:
-			for q: Vector3 in [mid, path[i], path[i + 1]]:
-				cap.set_normal(up)
-				cap.add_vertex(q + Vector3(0, y, 0))
-	if path.size() < 2:
-		for q: Vector3 in [mid, mid, mid]:
-			cap.set_normal(Vector3.UP)
-			cap.add_vertex(q)
+		for i in outline.size():
+			var a := outline[i]
+			var b := outline[(i + 1) % outline.size()]
+			if a.distance_to(b) < 0.00001:
+				continue
+			_tri(cap, [hub + Vector3(0, y, 0), a + Vector3(0, y, 0), b + Vector3(0, y, 0)], up)
 	cap.commit(mesh)
-	# The covers' strips from their edge on to where the spine leaves them,
-	# showing the same part of the cover picture the closed book has there.
+	# Surfaces 2 and 3: each cover's strip from its edge on to where it ends,
+	# then the joint round to the spine board, showing the part of the cover
+	# picture the closed book has next to its spine.
 	for side: String in ["left", "right"]:
 		var sg := -1.0 if side == "left" else 1.0
 		var strip := SurfaceTool.new()
 		strip.begin(Mesh.PRIMITIVE_TRIANGLES)
 		var sn := (_halves[side].root as Node3D).basis * Vector3(0, 0, -1)
-		var corners := []
-		for x: float in [sg * inner, sg * attach]:
-			# Front: u runs 1 at the spine to 0 at the fore edge; back: 0 to 1.
-			var u := (1.0 - absf(x) / page_w) if side == "right" else absf(x) / page_w
-			for y: float in [top, -top]:
-				corners.append([on_half(side, Vector3(x, y, zs[side])), Vector2(u, 0.0 if y > 0 else 1.0)])
-		var order := [0, 2, 3, 0, 3, 1] if side == "right" else [0, 3, 2, 0, 1, 3]
-		for j: int in order:
-			strip.set_normal(sn)
-			strip.set_uv(corners[j][1])
-			strip.add_vertex(corners[j][0])
+		var ua := _cover_u(side, inner)
+		var ub := _cover_u(side, attach)
+		var e := on_half(side, Vector3(sg * inner, 0, zs[side]))
+		var f := p0 if side == "left" else p3
+		_face_quad(strip, e, f, top, sn, ua, ub)
+		var g := q0 if side == "left" else q1
+		if f.distance_to(g) > 0.00001:
+			var n := Vector3.UP.cross(g - f).normalized()
+			if n.dot((f + g) / 2.0 - inside) < 0.0:
+				n = -n
+			_face_quad(strip, f, g, top, n, ub, _cover_u(side, 0.0))
 		strip.commit(mesh)
 	_spine.mesh = mesh
 	_spine.set_surface_override_material(0, _spine_mat)
 	_spine.set_surface_override_material(1, _edge_mat)
 	_spine.set_surface_override_material(2, _back_mat)
 	_spine.set_surface_override_material(3, _front_mat)
-	# The title rides on the middle of the spine, between the corners.
-	# (On the stretch across the back, which slants when one side holds more
-	# pages; nearly open flat that stretch is tiny, so go by the whole spine.)
-	var across := c1 - c0 if c0.distance_to(c1) > 0.004 else p3 - p0
-	var face_n := Vector3.UP.cross(across).normalized()
-	_spine_face.position = (c0 + c1) / 2.0 + face_n * 0.0004
-	_spine_face.basis = Basis.looking_at(-face_n, Vector3.UP)  # labels face +z
+	# The title rides on the middle of the board.
+	_spine_face.position = centre + d * 0.0004
+	_spine_face.basis = Basis.looking_at(-d, Vector3.UP)  # labels face +z
+
+
+## The cover picture's u a distance x from the spine: front runs 1 at the
+## spine to 0 at the fore edge, back 0 to 1.
+func _cover_u(side: String, x: float) -> float:
+	return (1.0 - x / page_w) if side == "right" else x / page_w
+
+
+## A full-height quad from a to b facing n, u running ua at a to ub at b.
+func _face_quad(st: SurfaceTool, a: Vector3, b: Vector3, top: float, n: Vector3, ua: float, ub: float) -> void:
+	var at := a + Vector3(0, top, 0)
+	var ab := a - Vector3(0, top, 0)
+	var bt := b + Vector3(0, top, 0)
+	var bb := b - Vector3(0, top, 0)
+	_tri(st, [at, ab, bb], n, [Vector2(ua, 0), Vector2(ua, 1), Vector2(ub, 1)])
+	_tri(st, [at, bb, bt], n, [Vector2(ua, 0), Vector2(ub, 1), Vector2(ub, 0)])
+
+
+## One triangle facing n (Godot's front faces wind clockwise).
+func _tri(st: SurfaceTool, v: Array, n: Vector3, uv: Array = []) -> void:
+	var order := [0, 1, 2]
+	if ((v[1] - v[0]) as Vector3).cross(v[2] - v[0]).dot(n) > 0.0:
+		order = [0, 2, 1]
+	for i: int in order:
+		st.set_normal(n)
+		if not uv.is_empty():
+			st.set_uv(uv[i])
+		st.add_vertex(v[i])
 
 
 func _page_material() -> StandardMaterial3D:
