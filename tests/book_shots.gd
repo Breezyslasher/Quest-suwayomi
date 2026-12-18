@@ -38,13 +38,27 @@ func _ready() -> void:
 	cam.look_at(at)
 	await _shot("opening")
 	await _wait(1.0)
-	var views := {"front": Vector3(0, 0, 0.7), "back": Vector3(0, 0, -0.7), "side": Vector3(0.3, 0.05, -0.12), "back_angle": Vector3(0.35, 0.15, -0.45), "top": Vector3(0.0, 0.32, -0.02)}
+	var views := {"front": Vector3(0, 0, 0.7), "back": Vector3(0, 0, -0.7), "side": Vector3(0.3, 0.05, -0.12), "back_angle": Vector3(0.35, 0.15, -0.45), "top": Vector3(0.0, 0.32, -0.02), "front_angle": Vector3(0.45, 0.12, 0.35)}
 	for v: String in views:
 		cam.global_position = at + (views[v] as Vector3)
 		cam.look_at(at, Vector3.UP if v != "top" else Vector3.FORWARD)
 		await _frames(3)
 		print(v, " book at ", book.global_position)
 		await _shot(v)
+	# Folding shut, and pulled half open by a second hand.
+	cam.global_position = at + Vector3(0.3, 0.12, 0.45)
+	cam.look_at(at)
+	book.close()
+	await _wait(Book.FOLD_TIME * 0.5)
+	await _shot("closing")
+	await _wait(Book.FOLD_TIME)
+	await _shot("closed")
+	cam.global_position = at + Vector3(0.12, 0.08, 0.3)
+	cam.look_at(at)
+	for f: float in [0.3, 0.6]:
+		book.pry(f, true)
+		await _frames(3)
+		await _shot("pulled_%d" % int(f * 100))
 	get_tree().quit(0)
 
 

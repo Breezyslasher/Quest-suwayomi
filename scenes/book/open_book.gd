@@ -13,9 +13,11 @@ const FLIP_TIME := 0.32
 ## Open halves angle toward the reader slightly, like a real book.
 const OPEN_TILT_DEG := 4.0
 const LAST := -1
-## The covers sit just behind the boards.
-const COVER_Z := -0.0052
+## The page you read lies on this plane; the halves hinge on it.
+const HINGE_Z := 0.0045
 const SPINE_STEPS := 24
+const PAGE_BLOCK_SHADER := preload("res://shaders/page_block.gdshader")
+static var PAGE_EDGE_MAT: StandardMaterial3D = _make_edge_mat()
 
 var page_w := 0.13
 var page_h := 0.19
@@ -44,31 +46,61 @@ var _flip_back: MeshInstance3D
 var _header: Label3D
 var _counter: Label3D
 var _status: Label3D
-var _unfold: Tween
+## The covers' depth behind the page (half the book's thickness).
+var cover_z := -0.008
+## While the book is folding open or shut, whoever folds it sets the halves.
+var folding := false
+## The halves' resting angle for the current spread (flat for a wide page).
+var tilt_deg := OPEN_TILT_DEG
 var _spine: MeshInstance3D
+var _spine_face: Node3D
 var _spine_w := 0.025
-var _spine_d := 0.008
 var _spine_angles := Vector2.ZERO
 var _spine_mat: Material
 var _edge_mat: StandardMaterial3D
 
 
-func build(width: float, height: float, color: Color) -> void:
+static func _make_edge_mat() -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = Color(0.93, 0.91, 0.86)
+	m.roughness = 0.9
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	return m
+
+
+func build(width: float, height: float, color: Color, thickness: float = 0.025) -> void:
 	page_w = width
 	page_h = height
 	board_color = color
+	_spine_w = thickness
+	# Each half's pages are half the book: the covers sit that far behind
+	# the page you read.
+	cover_z = HINGE_Z - thickness / 2.0
+	var board := Mats.lit(board_color, 0.6)
+	var edges := ShaderMaterial.new()
+	edges.shader = PAGE_BLOCK_SHADER
+	var inner := thickness / 2.0  # the covers start where the spine ends
 	for side in ["left", "right"]:
+		# The half turns about the gutter line on the page surface, so closed
+		# the two pages lie face to face.
 		var root := Node3D.new()
 		root.name = side.capitalize()
+		root.position = Vector3(0, 0, HINGE_Z)
 		add_child(root)
+		var leaf := Node3D.new()
+		leaf.name = "Leaf"
+		leaf.position = Vector3(0, 0, -HINGE_Z)
+		root.add_child(leaf)
 		var sign := -1.0 if side == "left" else 1.0
-		Mats.box(root, Vector3(page_w, page_h, 0.004), Vector3(sign * page_w / 2.0, 0, -0.003), Mats.lit(board_color, 0.6))
-		Mats.box(root, Vector3(page_w - 0.004, page_h - 0.006, 0.006), Vector3(sign * (page_w / 2.0 - 0.002), 0, 0.001), Mats.lit(Color(0.93, 0.91, 0.86), 0.9))
+		var board_w := page_w - inner
+		Mats.box(leaf, Vector3(board_w, page_h, 0.003), Vector3(sign * (inner + board_w / 2.0), 0, cover_z + 0.0015), board)
+		var block_d := HINGE_Z - 0.0003 - (cover_z + 0.0003)
+		Mats.box(leaf, Vector3(page_w - 0.003, page_h - 0.006, block_d), Vector3(sign * (page_w - 0.003) / 2.0, 0, cover_z + 0.0003 + block_d / 2.0), edges)
 		var mat := _page_material()
-		var page := _quad(root, Vector2(page_w * 0.96, page_h * 0.96), Vector3(sign * page_w / 2.0, 0, 0.0045), mat)
-		_halves[side] = {"root": root, "page": page, "mat": mat}
+		var page := _quad(leaf, Vector2(page_w * 0.96, page_h * 0.96), Vector3(sign * page_w / 2.0, 0, HINGE_Z), mat)
+		_halves[side] = {"root": root, "leaf": leaf, "page": page, "mat": mat}
 	_full_mat = _page_material()
-	_full = _quad(self, Vector2(page_w * 2.0, page_h), Vector3(0, 0, 0.005), _full_mat)
+	_full = _quad(self, Vector2(page_w * 2.0, page_h), Vector3(0, 0, HINGE_Z + 0.0005), _full_mat)
 	_full.visible = false
 	_flip = Node3D.new()
 	_flip.name = "Flip"
@@ -88,95 +120,141 @@ func build(width: float, height: float, color: Color) -> void:
 	_status = Mats.label(self, "", 0.00022, Color(0.25, 0.25, 0.3), Vector3(0, 0, 0.0075), 40)
 	_status.width = page_w * 1.6 / 0.00022
 	_status.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	set_halves(deg_to_rad(OPEN_TILT_DEG))
 	visible = false
 
 
 ## The outside of the open book, seen from behind: the front cover on the
 ## right half (manga open from the right), the back cover on the left, and
-## the spine between them with its title. The spine is a rounded band that
-## joins the two covers' inner edges and bends with them as the book opens.
-func dress(front: Material, back: Material, spine: Material, title: Label3D, volume: Label3D, thickness: float) -> void:
-	var f := _quad(_halves.right.root, Vector2(page_w, page_h), Vector3(page_w / 2.0, 0, COVER_Z), front)
-	f.rotation.y = PI
+## the spine between them with its title. Like a real book the covers are
+## joined to the spine's edges, and the spine bends round as the book
+## closes.
+func dress(front: Material, back: Material, spine: Material, title: Label3D, volume: Label3D) -> void:
+	var inner := _spine_w / 2.0
+	# The covers start at the spine, so the strip of the picture that a real
+	# cover wraps round into the hinge is left out.
+	var cut := inner / page_w
+	var f := _cover_quad(_halves.right.leaf, inner, page_w, 1.0 - cut, 0.0, front)
 	f.name = "FrontCover"
-	var b := _quad(_halves.left.root, Vector2(page_w, page_h), Vector3(-page_w / 2.0, 0, COVER_Z), back)
-	b.rotation.y = PI
+	var b := _cover_quad(_halves.left.leaf, -inner, -page_w, cut, 1.0, back)
 	b.name = "BackCover"
-	_spine_w = thickness
-	_spine_d = spine_depth(thickness)
 	_spine = MeshInstance3D.new()
 	_spine.name = "Spine"
-	_spine_mat = spine
-	_edge_mat = Mats.lit(Color(0.93, 0.91, 0.86), 0.9).duplicate() as StandardMaterial3D
-	_edge_mat.cull_mode = BaseMaterial3D.CULL_DISABLED
 	add_child(_spine)
-	# The title sits on the flat back of the spine.
-	var face := Node3D.new()
-	face.name = "SpineFace"
-	face.position = Vector3(0, 0, COVER_Z - _spine_d - 0.0004)
-	face.rotation.y = PI
-	add_child(face)
+	_spine_mat = spine
+	_edge_mat = PAGE_EDGE_MAT
+	_spine_face = Node3D.new()
+	_spine_face.name = "SpineFace"
+	_spine_face.rotation.y = PI
+	add_child(_spine_face)
 	for l in [title, volume]:
 		if l != null:
 			var copy := (l as Label3D).duplicate() as Label3D
-			face.add_child(copy)
+			_spine_face.add_child(copy)
 	_shape_spine()
 
 
-## How far the spine stands out behind the covers.
-static func spine_depth(thickness: float) -> float:
-	return clampf(thickness * 0.3, 0.006, 0.016)
+## A cover picture on a half's back, from x0 (at the spine) to x1 (the fore
+## edge), facing out behind the book, showing u0..u1 of the picture.
+func _cover_quad(leaf: Node3D, x0: float, x1: float, u0: float, u1: float, mat: Material) -> MeshInstance3D:
+	var z := cover_z - 0.0002
+	var top := page_h / 2.0
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	# Seen from behind, +x is on the viewer's left: list them clockwise.
+	var hi := maxf(x0, x1)
+	var lo := minf(x0, x1)
+	var u_hi := u0 if x0 > x1 else u1
+	var u_lo := u1 if x0 > x1 else u0
+	var corners := [
+		[Vector3(hi, top, z), Vector2(u_hi, 0)], [Vector3(lo, top, z), Vector2(u_lo, 0)], [Vector3(lo, -top, z), Vector2(u_lo, 1)],
+		[Vector3(hi, top, z), Vector2(u_hi, 0)], [Vector3(lo, -top, z), Vector2(u_lo, 1)], [Vector3(hi, -top, z), Vector2(u_hi, 1)],
+	]
+	for c: Array in corners:
+		st.set_normal(Vector3(0, 0, -1))
+		st.set_uv(c[1])
+		st.add_vertex(c[0])
+	var mi := MeshInstance3D.new()
+	mi.mesh = st.commit()
+	mi.material_override = mat
+	leaf.add_child(mi)
+	return mi
 
 
-## A point on the spine's cross-section, a = -1 (left cover) to 1 (right
-## cover): a rounded box (superellipse) with straight sides that meet the
-## covers square on, and a flat back for the title.
-static func spine_point(a: float, width: float, depth: float) -> Vector2:
-	var phi := a * PI / 2.0
-	var x := width / 2.0 * signf(sin(phi)) * sqrt(absf(sin(phi)))
-	var z := COVER_Z - depth * sqrt(absf(cos(phi)))
-	return Vector2(x, z)
+## Turn the halves: 0 lies flat, PI/2 is shut.
+func set_halves(angle: float) -> void:
+	_halves.left.root.rotation.y = angle
+	_halves.right.root.rotation.y = -angle
+	if _spine != null and not Vector2(angle, -angle).is_equal_approx(_spine_angles):
+		_shape_spine()
 
 
-## Rebuild the spine to follow the halves: each cross-section point turns
-## with the half it is nearer to, so its ends stay on the covers' edges.
+## Where a point on a half (in its own frame) is in the book's frame.
+func on_half(side: String, p: Vector3) -> Vector3:
+	var root: Node3D = _halves[side].root
+	return root.transform * ((_halves[side].leaf as Node3D).transform * p)
+
+
+## Rebuild the spine to follow the halves. It runs from the back cover's
+## inner edge to the front cover's, leaving each along its cover: laid flat
+## between the covers when the book is open, a rounded back when it's shut.
 func _shape_spine() -> void:
 	var al := _halves.left.root.rotation.y as float
 	var ar := _halves.right.root.rotation.y as float
 	_spine_angles = Vector2(al, ar)
+	var inner := _spine_w / 2.0
+	var p0 := on_half("left", Vector3(-inner, 0, cover_z))
+	var p3 := on_half("right", Vector3(inner, 0, cover_z))
+	var d0 := (_halves.left.root as Node3D).basis * Vector3.RIGHT
+	var d3 := (_halves.right.root as Node3D).basis * Vector3.LEFT
+	# How far shut, 0 lying open to 1 closed. The spine's ends lean in further
+	# as it closes so its middle lies flat across the back; open, they stop
+	# short of each other so the curve doesn't loop.
+	var tilt := deg_to_rad(OPEN_TILT_DEG)
+	var shut := clampf(((al - ar) / 2.0 - tilt) / (PI / 2.0 - tilt), 0.0, 1.0)
+	var k := _spine_w * lerpf(0.4, 2.0 / 3.0, shut)
+	var p1 := p0 + d0 * k
+	var p2 := p3 + d3 * k
+	# Lying open the covers make a shallow V; bow the spine out so its middle
+	# passes behind the pages' back corners at the gutter instead of cutting
+	# across inside them.
+	var corner := minf(on_half("left", Vector3(0, 0, cover_z)).z, on_half("right", Vector3(0, 0, cover_z)).z)
+	var mid_z := (p0.z + 3.0 * p1.z + 3.0 * p2.z + p3.z) / 8.0
+	var bow := maxf(0.0, (mid_z - (corner - 0.0006)) / 0.75)
+	p1.z -= bow
+	p2.z -= bow
 	var pts: Array[Vector3] = []
 	var us: Array[float] = []
 	for i in SPINE_STEPS + 1:
-		var a := -1.0 + 2.0 * i / SPINE_STEPS
-		var p := spine_point(a, _spine_w, _spine_d)
-		var w := smoothstep(-1.0, 1.0, a)
-		pts.append(Vector3(p.x, 0, p.y).rotated(Vector3.UP, lerpf(al, ar, w)))
-		# Seen from behind the left cover is on the viewer's right.
-		us.append(1.0 - (p.x / _spine_w + 0.5))
+		var t := float(i) / SPINE_STEPS
+		var q := p0.bezier_interpolate(p1, p2, p3, t)
+		pts.append(q)
+		# Seen from behind, the back cover's side is on the viewer's right.
+		us.append(1.0 - t)
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var top := page_h / 2.0
 	for i in SPINE_STEPS:
-		var p0 := pts[i]
-		var p1 := pts[i + 1]
+		var a := pts[i]
+		var b := pts[i + 1]
 		var n0 := _spine_normal(pts, i)
 		var n1 := _spine_normal(pts, i + 1)
 		var quad := [
-			[p0 + Vector3(0, top, 0), n0, Vector2(us[i], 0)],
-			[p0 - Vector3(0, top, 0), n0, Vector2(us[i], 1)],
-			[p1 - Vector3(0, top, 0), n1, Vector2(us[i + 1], 1)],
-			[p1 + Vector3(0, top, 0), n1, Vector2(us[i + 1], 0)],
+			[a + Vector3(0, top, 0), n0, Vector2(us[i], 0)],
+			[a - Vector3(0, top, 0), n0, Vector2(us[i], 1)],
+			[b - Vector3(0, top, 0), n1, Vector2(us[i + 1], 1)],
+			[b + Vector3(0, top, 0), n1, Vector2(us[i + 1], 0)],
 		]
-		for k: int in [0, 1, 2, 0, 2, 3]:
-			st.set_normal(quad[k][1])
-			st.set_uv(quad[k][2])
-			st.add_vertex(quad[k][0])
+		for j: int in [0, 1, 2, 0, 2, 3]:
+			st.set_normal(quad[j][1])
+			st.set_uv(quad[j][2])
+			st.add_vertex(quad[j][0])
 	var mesh := st.commit()
-	# Page edges fill the spine at the top and bottom, a little inside the
-	# covers, so it isn't a hollow shell from above.
+	# Page edges fill the curve at the top and bottom, a little inside the
+	# covers, so a closing book isn't a hollow shell from above.
 	var cap := SurfaceTool.new()
 	cap.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var mid := (pts[0] + pts[pts.size() - 1]) / 2.0
+	var mid := (p0 + p3) / 2.0
 	for y: float in [top - 0.003, -top + 0.003]:
 		var up := Vector3(0, signf(y), 0)
 		for i in SPINE_STEPS:
@@ -187,19 +265,16 @@ func _shape_spine() -> void:
 	_spine.mesh = mesh
 	_spine.set_surface_override_material(0, _spine_mat)
 	_spine.set_surface_override_material(1, _edge_mat)
+	# The title rides on the middle of the spine.
+	var m := p0.bezier_interpolate(p1, p2, p3, 0.5)
+	var n := Vector3.UP.cross(p0.bezier_derivative(p1, p2, p3, 0.5)).normalized()
+	_spine_face.position = m + n * 0.0004
+	_spine_face.basis = Basis.looking_at(-n, Vector3.UP)  # labels face +z
 
 
 static func _spine_normal(pts: Array[Vector3], i: int) -> Vector3:
 	var t := pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]
 	return Vector3.UP.cross(t).normalized()
-
-
-func _process(_delta: float) -> void:
-	if _spine == null or not visible:
-		return
-	var now := Vector2(_halves.left.root.rotation.y, _halves.right.root.rotation.y)
-	if not now.is_equal_approx(_spine_angles):
-		_shape_spine()
 
 
 func _page_material() -> StandardMaterial3D:
@@ -223,13 +298,6 @@ func _quad(parent: Node3D, size: Vector2, pos: Vector3, mat: Material) -> MeshIn
 func open(m: Dictionary) -> void:
 	manga = m
 	visible = true
-	_halves.left.root.rotation.y = PI / 2.0
-	_halves.right.root.rotation.y = -PI / 2.0
-	if _unfold != null:
-		_unfold.kill()
-	_unfold = create_tween().set_parallel(true).set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
-	_unfold.tween_property(_halves.left.root, "rotation:y", deg_to_rad(OPEN_TILT_DEG), 0.45)
-	_unfold.tween_property(_halves.right.root, "rotation:y", deg_to_rad(-OPEN_TILT_DEG), 0.45)
 	if not _started:
 		_started = true
 		_begin()
@@ -421,12 +489,9 @@ func _layout(pages: Array) -> void:
 
 
 func _set_tilt(deg: float) -> void:
-	if _unfold != null and _unfold.is_running():
-		if is_equal_approx(deg, OPEN_TILT_DEG):
-			return  # the opening animation is already heading there
-		_unfold.kill()
-	_halves.left.root.rotation.y = deg_to_rad(deg)
-	_halves.right.root.rotation.y = deg_to_rad(-deg)
+	tilt_deg = deg
+	if not folding:
+		set_halves(deg_to_rad(deg))
 
 
 func _set_page(mi: MeshInstance3D, mat: StandardMaterial3D, page: Dictionary, area: Vector2) -> void:

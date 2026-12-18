@@ -59,6 +59,8 @@ func _ready() -> void:
 	chair.queue_free()
 	await _test_spines()
 	_test_open_spine()
+	await _test_fold()
+	await _test_two_hand_open(player)
 	await _test_physics()
 	await _test_neighbours()
 	await _test_reshelve()
@@ -95,34 +97,156 @@ func _test_spines() -> void:
 	book.queue_free()
 
 
-## The open book's spine joins both covers at their inner edges, at rest
-## and halfway through opening.
+## The open book's spine joins both covers at their inner edges, open,
+## halfway and shut, and each half's pages are half the book thick.
 func _test_open_spine() -> void:
 	var ob := OpenBook.new()
 	add_child(ob)
-	ob.build(0.13, 0.19, Color.GRAY)
 	var t := 0.05
-	ob.dress(Mats.lit(Color.RED), Mats.lit(Color.BLUE), Mats.lit(Color.GREEN), null, null, t)
+	ob.build(0.13, 0.19, Color.GRAY, t)
+	ob.dress(Mats.lit(Color.RED), Mats.lit(Color.BLUE), Mats.lit(Color.GREEN), null, null)
+	check(is_equal_approx(OpenBook.HINGE_Z - ob.cover_z, t / 2.0), "each half's pages are half the book thick")
 	for deg: float in [OpenBook.OPEN_TILT_DEG, 45.0, 90.0]:
-		ob._halves.left.root.rotation.y = deg_to_rad(deg)
-		ob._halves.right.root.rotation.y = deg_to_rad(-deg)
+		ob.set_halves(deg_to_rad(deg))
 		ob._shape_spine()
 		var verts: PackedVector3Array = ob._spine.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
 		var ends := [
-			(ob._halves.left.root as Node3D).transform * Vector3(-t / 2.0, 0.095, OpenBook.COVER_Z),
-			(ob._halves.right.root as Node3D).transform * Vector3(t / 2.0, 0.095, OpenBook.COVER_Z),
+			ob.on_half("left", Vector3(-t / 2.0, 0.095, ob.cover_z)),
+			ob.on_half("right", Vector3(t / 2.0, 0.095, ob.cover_z)),
 		]
 		for e: Vector3 in ends:
 			var near := INF
 			for v: Vector3 in verts:
 				near = minf(near, v.distance_to(e))
 			check(near < 0.0001, "open book at %d deg: spine meets the cover edge %s (off by %.4f)" % [int(deg), e, near])
-		var back := INF
-		for v: Vector3 in verts:
-			back = minf(back, v.z)
-		check(back < OpenBook.COVER_Z - OpenBook.spine_depth(t) * 0.9 or deg > 10.0, "and stands out behind the covers")
+	# Shut: the pages lie face to face and the book is as thick as the
+	# closed one, its spine flat across the back.
+	var lp := ob.on_half("left", Vector3(-0.06, 0, OpenBook.HINGE_Z))
+	var rp := ob.on_half("right", Vector3(0.06, 0, OpenBook.HINGE_Z))
+	check(lp.distance_to(rp) < 0.0005, "shut, the two pages meet (%s, %s)" % [lp, rp])
+	var lc := ob.on_half("left", Vector3(-0.06, 0, ob.cover_z))
+	var rc := ob.on_half("right", Vector3(0.06, 0, ob.cover_z))
+	check(absf(lc.distance_to(rc) - t) < 0.0005, "and the covers are the book's thickness apart (%.4f)" % lc.distance_to(rc))
+	var mid: Vector3 = ob._spine_face.position
+	check(absf(mid.z - OpenBook.HINGE_Z) < 0.002, "the spine's middle lies across the back (z %.4f)" % mid.z)
 	check(ob._spine.mesh.get_surface_count() == 2, "spine has page edges top and bottom")
 	ob.queue_free()
+
+
+## Opening folds the book open from where the closed book is, closing folds
+## it shut again, and a second hand can pull it open.
+func _test_fold() -> void:
+	var book := Book.new()
+	book.setup({"id": 1, "title": "Fold", "thumbnail": "", "chapter_count": 60}, Transform3D.IDENTITY)
+	add_child(book)
+	await get_tree().process_frame
+	book.pry(0.0, true)
+	var ob := book._open
+	# Shut, the open book's spine sits on the closed book's spine.
+	var spine_mid := book.global_transform.affine_inverse() * ob.to_global(ob._spine_face.position)
+	check(absf(spine_mid.x - Book.WIDTH / 2.0) < 0.003 and absf(spine_mid.z) < 0.003, "folded shut, the spine is where the closed book's is (%s)" % spine_mid)
+	var front := book.global_transform.affine_inverse() * ob.to_global(ob.on_half("right", Vector3(0.06, 0, ob.cover_z)))
+	check(absf(front.z - book.thickness / 2.0) < 0.002, "and the front cover where its front is (%s)" % front)
+	book.pry(0.5, true)
+	var back_before := ob.to_global(ob.on_half("left", Vector3(-0.06, 0, ob.cover_z)))
+	book.pry(0.8, true)
+	var back_after := ob.to_global(ob.on_half("left", Vector3(-0.06, 0, ob.cover_z)))
+	check(back_before.distance_to(back_after) < 0.001, "pulling the front cover keeps the back half still")
+	check(not book._closed.visible and ob.visible, "while pulled open the open book shows")
+	book.cancel_pry()
+	await get_tree().create_timer(Book.FOLD_TIME + 0.15).timeout
+	check(book._closed.visible and not ob.visible and not book.is_open, "let go early, it falls shut")
+	book.open()
+	await get_tree().create_timer(Book.FOLD_TIME + 0.15).timeout
+	check(book.is_open and ob.visible and ob.transform.origin.length() < 0.001, "opening folds it out to the reading spot")
+	book.close()
+	check(ob.visible and not book._closed.visible, "closing folds it first")
+	await get_tree().create_timer(Book.FOLD_TIME + 0.15).timeout
+	check(book._closed.visible and not ob.visible, "then the closed book is back")
+	book.pry(0.0, false)
+	book.pry(0.9, false)
+	book.open()
+	await get_tree().create_timer(Book.FOLD_TIME + 0.15).timeout
+	check(book.is_open and absf(ob.scale.x - book._scale) < 0.01 and ob.transform.origin.length() < 0.001, "pulled most of the way, it opens the rest by itself")
+	book.close()
+	await get_tree().create_timer(Book.FOLD_TIME + 0.15).timeout
+	book.queue_free()
+
+
+## A hand whose buttons the test presses.
+class FakeHand extends HandInput:
+	var down := {}
+
+	func update() -> void:
+		_prev = _now
+		_now = down.duplicate()
+
+
+## Hold a closed book in one hand, take its cover with the other and pull:
+## it folds open. Let go early and it falls shut.
+func _test_two_hand_open(player: Player) -> void:
+	var inter := Interaction.new()
+	add_child(inter)
+	inter.player = player
+	var hands: Array[FakeHand] = []
+	for side: String in ["left", "right"]:
+		var h := FakeHand.new()
+		h.side = side
+		h.hold = Node3D.new()
+		add_child(h.hold)
+		hands.append(h)
+		inter._state[side] = {"held": null, "hover": null, "laser": MeshInstance3D.new(), "dot": MeshInstance3D.new(), "stick_latched": false, "pry": null}
+		(inter._state[side].laser as MeshInstance3D).material_override = StandardMaterial3D.new()
+		add_child(inter._state[side].laser)
+		add_child(inter._state[side].dot)
+	inter.hands = hands
+	var l := hands[0]
+	var r := hands[1]
+	l.hold.global_position = Vector3(6, 1.2, 6)
+	var book := Book.new()
+	book.setup({"id": 77, "title": "Pull", "thumbnail": "", "chapter_count": 40}, Transform3D(Basis.IDENTITY, Vector3(6, 1.2, 6)))
+	add_child(book)
+	await get_tree().process_frame
+	inter._take(l, book)
+	for i in 20:
+		await get_tree().process_frame
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	var step := func() -> void:
+		r.update()
+		inter._update_hand(r, 0.016)
+	# The free hand on the front cover.
+	r.hold.global_position = book.global_transform * Vector3(0, 0, book.thickness / 2.0 + 0.02)
+	r.down = {"grip": true}
+	step.call()
+	check(inter._state.right.pry == book and book._pry, "gripping a held book with the other hand takes its cover")
+	check(inter._state.left.held == book, "and the first hand keeps the book")
+	var away := (r.hold.global_position - l.hold.global_position).normalized()
+	r.hold.global_position += away * Interaction.PRY_SPAN * 0.5
+	step.call()
+	check(absf(book._fold_f - 0.5) < 0.05 and not book.is_open, "pulling the hands apart folds it part open (%.2f)" % book._fold_f)
+	r.hold.global_position += away * Interaction.PRY_SPAN * 0.6
+	step.call()
+	check(book.is_open and inter.open_book == book and inter._state.right.pry == null, "pulled far enough, it opens to read")
+	r.down = {}
+	step.call()
+	book.close()
+	inter.open_book = null
+	await get_tree().create_timer(Book.FOLD_TIME + 0.15).timeout
+	r.hold.global_position = book.global_transform * Vector3(0, 0, -book.thickness / 2.0 - 0.02)
+	r.down = {"grip": true}
+	step.call()
+	check(book._pry and not book._pry_front, "from the back, it pulls the back cover")
+	r.hold.global_position += (r.hold.global_position - l.hold.global_position).normalized() * Interaction.PRY_SPAN * 0.3
+	step.call()
+	r.down = {}
+	step.call()
+	await get_tree().create_timer(Book.FOLD_TIME + 0.15).timeout
+	check(not book.is_open and not book._pry and book._closed.visible, "let go early, it falls shut in the hand")
+	book.queue_free()
+	inter.queue_free()
+	for h in hands:
+		h.hold.queue_free()
 
 
 ## Put a book on another bookcase and it goes there; if the server says

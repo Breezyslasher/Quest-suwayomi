@@ -20,6 +20,8 @@ const DENSITY := 600.0
 const SPINE_HOLD_SHIFT := 0.06
 ## Let go of a book this close to its slot and it slides back in.
 const SHELVE_DISTANCE := 0.22
+## Seconds to fold a book open or shut.
+const FOLD_TIME := 0.45
 const WIDTH := 0.128
 const HEIGHT := 0.182
 const SPINE_SHADER := preload("res://shaders/spine.gdshader")
@@ -78,6 +80,12 @@ var head: Node3D
 
 var _closed: Node3D
 var _open: OpenBook
+## Opening or closing: how open it is (0 shut, 1 open) and the tween.
+var _fold_f := 0.0
+var _fold: Tween
+## Being pulled open by a second hand.
+var _pry := false
+var _pry_front := true
 var _body: StaticBody3D
 var _colors := ImageCache.default_colors()
 var _cover_mat: StandardMaterial3D
@@ -567,42 +575,128 @@ func open() -> void:
 	if is_open:
 		return
 	is_open = true
-	if _open == null:
-		_open = OpenBook.new()
-		_open.name = "Open"
-		add_child(_open)
-		_open.build(WIDTH, HEIGHT, _colors.spine)
-		# The outside shows the real covers and spine (the same materials as
-		# the closed book, so they fill in as their images arrive).
-		_open.dress(_cover_mat, _back_mat, _spine_face_mat, _spine_label, _volume_label, thickness)
-		if not _back_built:
-			_build_back()
-		_open.chapter_read.connect(_on_chapter_read)
+	_ensure_open()
 	_closed.visible = false
 	_body.collision_layer = 0
 	_scale = Settings.reading_scale
 	_open.sample = for_sale and not is_owned()
-	_open.scale = Vector3.ONE * _scale * 0.4
-	create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT).tween_property(_open, "scale", Vector3.ONE * _scale, 0.4)
 	_open.open(manga)
+	_open.folding = true
+	if _fold != null:
+		_fold.kill()
+	_fold = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_OUT)
+	if _pry:
+		# Pulled open by hand: carry on from where the hands left it, the
+		# book now turned to face the reader.
+		_pry = false
+		var t := _open.transform.orthonormalized()
+		global_transform = global_transform * t
+		_open.transform = Transform3D.IDENTITY
+		var from := lerpf(PI / 2.0, deg_to_rad(_open.tilt_deg), _fold_f)
+		_fold.tween_method(func(v: float) -> void:
+			_open.set_halves(lerpf(from, deg_to_rad(_open.tilt_deg), v))
+			_open.scale = Vector3.ONE * lerpf(1.0, _scale, v), 0.0, 1.0, FOLD_TIME)
+		_fold_f = 1.0
+	else:
+		_fold.tween_method(func(v: float) -> void: _fold_pose(v, lerpf(1.0, _scale, v), true, true), _fold_f, 1.0, FOLD_TIME)
+	_fold.tween_callback(func() -> void:
+		_fold_f = 1.0
+		_open.folding = false
+		_open.set_halves(deg_to_rad(_open.tilt_deg)))
 	_ensure_open_collider()
+
+
+## The reader, built the first time it is needed.
+func _ensure_open() -> void:
+	if _open != null:
+		return
+	_open = OpenBook.new()
+	_open.name = "Open"
+	add_child(_open)
+	_open.build(WIDTH, HEIGHT, _colors.spine, thickness)
+	# The outside shows the real covers and spine (the same materials as
+	# the closed book, so they fill in as their images arrive).
+	_open.dress(_cover_mat, _back_mat, _spine_face_mat, _spine_label, _volume_label)
+	if not _back_built:
+		_build_back()
+	_open.chapter_read.connect(_on_chapter_read)
+	_fold_pose(0.0, 1.0, true, false)
+
+
+## The open book part way between shut (f = 0, exactly where the closed
+## book is) and open (f = 1). It turns on its spine; keep_back holds the
+## back cover's half still (else the front's). slide brings it round to the
+## reading spot in front of you as it opens.
+func _fold_pose(f: float, size: float, keep_back: bool, slide: bool) -> void:
+	_fold_f = f
+	var angle := lerpf(PI / 2.0, deg_to_rad(_open.tilt_deg), f)
+	_open.set_halves(angle)
+	var turn := -angle if keep_back else angle - PI
+	if slide:
+		turn *= 1.0 - f
+	var b := Basis(Vector3.UP, turn)
+	# The spine's edge, where the closed book has it.
+	var pos := Vector3(WIDTH / 2.0, 0, 0) - b * Vector3(0, 0, OpenBook.HINGE_Z * size)
+	if slide:
+		pos = pos.lerp(Vector3.ZERO, f)
+	_open.transform = Transform3D(b.scaled(Vector3.ONE * size), pos)
+
+
+## Being pulled open by a second hand, f from shut (0) to open (1).
+## from_front: the hand pulls the front cover (so the back half stays put).
+func pry(f: float, from_front: bool) -> void:
+	if is_open:
+		return
+	if not _pry:
+		_pry = true
+		_ensure_open()
+		if _fold != null:
+			_fold.kill()
+		_open.folding = true
+		_open.visible = true
+		_closed.visible = false
+	_pry_front = from_front
+	_fold_pose(clampf(f, 0.0, 1.0), 1.0, from_front, false)
+
+
+## Let go before it opened: it falls shut again.
+func cancel_pry() -> void:
+	if not _pry:
+		return
+	_pry = false
+	_fold_shut(1.0, _pry_front, false)
 
 
 func close() -> void:
 	if not is_open:
 		return
 	is_open = false
-	_open.close()
-	_closed.visible = true
+	_attach = 0.0  # ease back into the hand instead of jumping
 	_body.collision_layer = BOOK_LAYER
 	if _open_body != null:
 		_open_body.collision_layer = 0
+	_fold_shut(_scale, true, true)
+
+
+## Fold the open book shut, then show the closed one in its place.
+func _fold_shut(from_size: float, keep_back: bool, slide: bool) -> void:
+	_open.folding = true
+	if _fold != null:
+		_fold.kill()
+	_fold = create_tween().set_trans(Tween.TRANS_CUBIC).set_ease(Tween.EASE_IN_OUT)
+	_fold.tween_method(func(v: float) -> void: _fold_pose(v, lerpf(1.0, from_size, v), keep_back, slide), _fold_f, 0.0, FOLD_TIME)
+	_fold.tween_callback(func() -> void:
+		_open.close()
+		_open.folding = false
+		_closed.visible = true)
 
 
 ## So a floating open book can be pointed at and grabbed again.
 func _ensure_open_collider() -> void:
 	if _open_body == null:
-		_open_body = Mats.collider(_open, Vector3(WIDTH * 2.0, HEIGHT, 0.02), Vector3.ZERO, BOOK_LAYER)
+		var back := _open.cover_z - 0.004
+		var front := OpenBook.HINGE_Z + 0.002
+		_open_body = Mats.collider(_open, Vector3(WIDTH * 2.0, HEIGHT, front - back), Vector3(0, 0, (front + back) / 2.0), BOOK_LAYER)
 		_open_body.set_meta("book", self)
 	_open_body.collision_layer = BOOK_LAYER
 
@@ -641,7 +735,8 @@ func adjust_scale(amount: float) -> void:
 	if not is_open:
 		return
 	_scale = clampf(_scale * (1.0 + amount), 1.2, 4.5)
-	_open.scale = Vector3.ONE * _scale
+	if not _open.folding:
+		_open.scale = Vector3.ONE * _scale
 	Settings.reading_scale = _scale
 
 
@@ -713,6 +808,7 @@ func relocate(slot: Transform3D, ends: Dictionary) -> void:
 
 ## Back to its spot on the shelf, closing first.
 func return_to_shelf() -> void:
+	cancel_pry()
 	close()
 	_end_physics()
 	holder = null

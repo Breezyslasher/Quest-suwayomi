@@ -51,6 +51,7 @@ like any PC VR app.
 |---|---|---|
 | Take a book off the shelf | Point + grip | Aim dot + right mouse (hold) |
 | Open / next page | Trigger | Left mouse |
+| Open it with both hands | Hold the book, grip its other cover with your free hand and pull your hands apart | |
 | Previous page | A / X | F |
 | Close | B / Y | R |
 | Turn pages | Stick left/right on the book hand | Q / E |
@@ -61,6 +62,8 @@ like any PC VR app.
 | Move / turn | Left stick / right stick, click left stick to teleport | WASD, middle-drag to look |
 | Sit in a chair, sofa or stool | Point at the seat (it says "Sit") + trigger | Aim dot + left mouse |
 | Get up | Move the left stick, or press the seat again | WASD, or click the seat again |
+
+Books open and close like real ones: the covers fold out round the spine and fold shut again, and each half of the open book is a stack of pages half the book's thickness, so long series feel thick in your hands. Pulling a book open with both hands follows your hands; let go past halfway and it opens the rest of the way, before that and it falls shut.
 
 Reading position is saved to Suwayomi as you go, and books open where you left off.
 

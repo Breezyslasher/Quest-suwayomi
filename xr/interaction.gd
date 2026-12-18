@@ -9,6 +9,8 @@ extends Node3D
 ##   A or X .............. previous page (or open)
 ##   B or Y .............. close the book
 ##   Stick on book hand .. left/right turns pages, up/down resizes the book
+##   Other hand grips a ... pull your hands apart to fold it open; let go
+##   closed book you hold   before it's halfway and it falls shut
 
 ## The menu button (left controller, or Tab on desktop).
 signal menu_pressed(side: String)
@@ -23,10 +25,16 @@ const REACH := 0.08
 ## book needs 0.8 of the way closed, a 6.5 cm one 0.45.
 const HOLD_OPEN := "Grip 5"
 const HOLD_CLOSED := "Grip"
+## Pulling a book open with your free hand: how far apart the hands must
+## move to open it all the way, and past what point letting go finishes it.
+const PRY_SPAN := 0.16
+const PRY_FINISH := 0.6
 
 var _poses := {}
 
 var player: Player
+## The hands (the player's; tests may swap in their own).
+var hands: Array = []
 ## The one open book, held or floating.
 var open_book: Book
 
@@ -35,6 +43,7 @@ var _state := {}  # side -> {"held": Book, "hover": Object, "laser": MeshInstanc
 
 func setup(p: Player) -> void:
 	player = p
+	hands = player.hands
 	for h in player.hands:
 		var laser := MeshInstance3D.new()
 		var lm := BoxMesh.new()
@@ -54,7 +63,7 @@ func setup(p: Player) -> void:
 		dot.material_override = Mats.glow(Color(1.0, 0.85, 0.55), 2.0)
 		add_child(dot)
 		laser.visible = not h.desktop
-		_state[h.side] = {"held": null, "hover": null, "laser": laser, "dot": dot, "stick_latched": false}
+		_state[h.side] = {"held": null, "hover": null, "laser": laser, "dot": dot, "stick_latched": false, "pry": null}
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -97,8 +106,16 @@ func _update_hand(h: HandInput, delta: float) -> void:
 
 	_update_hand_pose(h, st, held)
 
+	if st.get("pry") != null:
+		_update_pry(h, st)
+		return
+
 	if held == null:
-		if h.pressed("grip") and near != null:
+		var other := _other_hand(h)
+		var in_other: Book = _state[other.side].held if other != null else null
+		if h.pressed("grip") and in_other != null and not in_other.is_open and not h.desktop and (near == in_other or target == in_other):
+			_start_pry(h, st, other, in_other)
+		elif h.pressed("grip") and near != null:
 			_take(h, near)
 		elif h.pressed("grip") and target is Book:
 			_take(h, target as Book)
@@ -147,6 +164,54 @@ func _update_hand(h: HandInput, delta: float) -> void:
 			held.adjust_scale(s.y * delta * 0.9 if not h.desktop else s.y * 0.08)
 
 
+func _other_hand(h: HandInput) -> HandInput:
+	for o: HandInput in hands:
+		if o != h and not o.desktop:
+			return o
+	return null
+
+
+## The free hand takes hold of the other cover of a book the other hand
+## holds closed.
+func _start_pry(h: HandInput, st: Dictionary, other: HandInput, book: Book) -> void:
+	st.pry = book
+	st.pry_other = other
+	st.pry_from = h.hold.global_position.distance_to(other.hold.global_position)
+	# Which cover is it pulling? The one on its side of the book.
+	var local := book.global_transform.affine_inverse() * h.hold.global_position
+	st.pry_front = local.z >= 0.0
+	st.pry_step = 0
+	book.pry(0.0, st.pry_front)
+	h.pulse(0.25, 0.03)
+
+
+func _update_pry(h: HandInput, st: Dictionary) -> void:
+	var book: Book = st.pry
+	var other: HandInput = st.pry_other
+	if not is_instance_valid(book) or _state[other.side].held != book or book.is_open:
+		# The other hand let go of it (or it opened another way).
+		if is_instance_valid(book):
+			book.cancel_pry()
+		st.pry = null
+		return
+	var apart := h.hold.global_position.distance_to(other.hold.global_position)
+	var f := clampf((apart - float(st.pry_from)) / PRY_SPAN, 0.0, 1.0)
+	book.pry(f, st.pry_front)
+	# A soft tick every quarter, like the pages giving way.
+	var step := int(f * 4.0)
+	if step != int(st.pry_step):
+		st.pry_step = step
+		h.pulse(0.1, 0.01)
+		other.pulse(0.1, 0.01)
+	if f >= 1.0 or (h.released("grip") and f >= PRY_FINISH):
+		st.pry = null
+		_open(book)
+		h.pulse(0.3, 0.04)
+	elif h.released("grip"):
+		st.pry = null
+		book.cancel_pry()
+
+
 func _floating_open() -> Book:
 	if open_book != null and is_instance_valid(open_book) and open_book.state == Book.State.FLOATING:
 		return open_book
@@ -186,6 +251,7 @@ func _open(book: Book) -> void:
 func _let_go(h: HandInput, book: Book) -> void:
 	_state[h.side].held = null
 	player.set_stick_locomotion(h.side, true)
+	book.cancel_pry()  # the other hand was pulling it open
 	if book.is_open:
 		book.float_here()  # an open book stays in the air, for reading
 	else:
