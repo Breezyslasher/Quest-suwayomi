@@ -13,6 +13,11 @@ enum State { SHELVED, HELD, FLOATING, RETURNING, DROPPED }
 signal grabbed(book: Book)
 
 const BOOK_LAYER := 2
+## What a held book bumps into: the room (walls, floors, shelves, furniture).
+## Not other books, so one slides back in among its neighbours on a shelf.
+const HOLD_MASK := 1
+## How much smaller than the book its held collision box is.
+const HOLD_SLACK := 0.004
 ## Paper and board, kg per cubic metre: a slim volume weighs about 300 g.
 const DENSITY := 600.0
 ## How far forward of the fist the centre of a book held by its spine sits:
@@ -875,8 +880,9 @@ func _process(delta: float) -> void:
 				_attach = minf(1.0, _attach + delta * 5.0)
 				global_transform = global_transform.interpolate_with(target, _attach)
 			else:
-				# ...then it's in your grip: it moves exactly with the hand.
-				global_transform = target
+				# ...then it's in your grip: it moves with the hand, but stops
+				# against walls, shelves and tables rather than pass through.
+				global_transform = _blocked_move(global_transform, target)
 		State.DROPPED:
 			if _rigid == null or not is_instance_valid(_rigid):
 				return
@@ -884,6 +890,32 @@ func _process(delta: float) -> void:
 				global_transform = _rigid.global_transform
 			if _rigid.global_position.y < -3.0:
 				return_to_shelf()  # fell out of the world
+
+
+## A held book's way from `from` to `to`, stopped at the first wall, shelf
+## or table in the way. It turns only if it has room to.
+## Already stuck in something (pulled from a tight spot), it moves freely
+## until it's out.
+func _blocked_move(from: Transform3D, to: Transform3D) -> Transform3D:
+	var space := get_world_3d().direct_space_state
+	var q := PhysicsShapeQueryParameters3D.new()
+	var box := BoxShape3D.new()
+	# A little smaller than the book, so resting on a board isn't "stuck".
+	box.size = Vector3(WIDTH, HEIGHT, thickness) - Vector3.ONE * HOLD_SLACK
+	q.shape = box
+	q.collision_mask = HOLD_MASK
+	q.exclude = collider_rids()
+	q.transform = from
+	if not space.intersect_shape(q, 1).is_empty():
+		return to
+	var turn := to.basis
+	q.transform = Transform3D(turn, from.origin)
+	if not space.intersect_shape(q, 1).is_empty():
+		turn = from.basis
+	q.transform = Transform3D(turn, from.origin)
+	q.motion = to.origin - from.origin
+	var hit := space.cast_motion(q)
+	return Transform3D(turn, from.origin + q.motion * hit[0])
 
 
 ## How a closed book sits in a hand (OpenXR grip pose): fingers round

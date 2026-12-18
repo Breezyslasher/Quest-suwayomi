@@ -278,6 +278,29 @@ func _test_collision() -> void:
 		var want: float = d[1]
 		check(absf(low - want) < 0.05, "a dropped book lands %s (its underside at %.3f, want %.3f)" % [d[2], low, want])
 		book.queue_free()
+	# A held book stops at a wall instead of going through, and follows the
+	# hand again once it comes back.
+	Mats.collider(world, Vector3(0.2, 3, 2), Vector3(5, 1.5, 0), 1)
+	await get_tree().physics_frame
+	var held := Book.new()
+	held.setup({"id": 950, "title": "Held", "thumbnail": "", "chapter_count": 10}, Transform3D(Basis.IDENTITY, Vector3(0, -50, 0)))
+	world.add_child(held)
+	hand.global_position = world.to_global(Vector3(4, 1.2, 0))
+	held.grab(hand, null)
+	for i in 20:
+		await get_tree().process_frame
+	for i in 40:
+		hand.global_position = world.to_global(Vector3(4.0 + 2.0 * (i + 1) / 40.0, 1.2, 0))
+		await get_tree().process_frame
+	var bx := world.to_local(held.global_position).x
+	check(bx < 4.9 - Book.WIDTH / 2.0 + 0.01 and bx > 4.6, "a held book stops at a wall (x %.3f, the wall at 4.9)" % bx)
+	for i in 40:
+		hand.global_position = world.to_global(Vector3(6.0 - 2.0 * (i + 1) / 40.0, 1.2, 0))
+		await get_tree().process_frame
+	bx = world.to_local(held.global_position).x
+	check(absf(bx - 4.0) < 0.01, "and follows the hand again when it comes back (x %.3f)" % bx)
+	held.return_to_shelf()
+	held.queue_free()
 	# Inside a shelf is open: there's room for books between the boards.
 	var q := PhysicsPointQueryParameters3D.new()
 	q.collision_mask = 1
