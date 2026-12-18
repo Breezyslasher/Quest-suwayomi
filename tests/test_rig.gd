@@ -106,7 +106,7 @@ func _test_open_spine() -> void:
 	var t := 0.05
 	ob.build(0.13, 0.19, Color.GRAY, t)
 	ob.dress(Mats.lit(Color.RED), Mats.lit(Color.BLUE), Mats.lit(Color.GREEN), null, null)
-	check(is_equal_approx(OpenBook.HINGE_Z - ob.cover_z, t / 2.0), "each half's pages are half the book thick")
+	check(is_equal_approx(ob.side_depth("left") + ob.side_depth("right"), t) and is_equal_approx(ob.side_depth("left"), t / 2.0), "half read, each half's pages are half the book thick")
 	for deg: float in [OpenBook.OPEN_TILT_DEG, 45.0, 90.0]:
 		ob.set_halves(deg_to_rad(deg))
 		ob._shape_spine()
@@ -114,8 +114,8 @@ func _test_open_spine() -> void:
 		for si: int in [0, 2, 3]:  # the spine and the covers' strips onto it
 			verts.append_array(ob._spine.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX])
 		var ends := [
-			ob.on_half("left", Vector3(-t / 2.0, 0.095, ob.cover_z - 0.0002)),
-			ob.on_half("right", Vector3(t / 2.0, 0.095, ob.cover_z - 0.0002)),
+			ob.on_half("left", Vector3(-t / 2.0, 0.095, ob.side_z("left") - 0.0002)),
+			ob.on_half("right", Vector3(t / 2.0, 0.095, ob.side_z("right") - 0.0002)),
 		]
 		for e: Vector3 in ends:
 			var near := INF
@@ -127,8 +127,8 @@ func _test_open_spine() -> void:
 	var lp := ob.on_half("left", Vector3(-0.06, 0, OpenBook.HINGE_Z))
 	var rp := ob.on_half("right", Vector3(0.06, 0, OpenBook.HINGE_Z))
 	check(lp.distance_to(rp) < 0.0005, "shut, the two pages meet (%s, %s)" % [lp, rp])
-	var lc := ob.on_half("left", Vector3(-0.06, 0, ob.cover_z))
-	var rc := ob.on_half("right", Vector3(0.06, 0, ob.cover_z))
+	var lc := ob.on_half("left", Vector3(-0.06, 0, ob.side_z("left")))
+	var rc := ob.on_half("right", Vector3(0.06, 0, ob.side_z("right")))
 	check(absf(lc.distance_to(rc) - t) < 0.0005, "and the covers are the book's thickness apart (%.4f)" % lc.distance_to(rc))
 	var mid: Vector3 = ob._spine_face.position
 	check(absf(mid.z - OpenBook.HINGE_Z) < 0.002, "the spine's middle lies across the back (z %.4f)" % mid.z)
@@ -144,6 +144,54 @@ func _test_open_spine() -> void:
 		hi = maxf(hi, v.x)
 		depth = maxf(depth, absf(v.z - (OpenBook.HINGE_Z - 0.0002)))
 	check(absf(hi - lo - t) < 0.001 and depth < 0.0005, "shut, the spine is flat and the book's full thickness (%.4f wide, %.4f deep)" % [hi - lo, depth])
+	# Most of the way through: the pages read lie on the front cover's side.
+	ob.set_read_part(0.8)
+	check(ob.side_depth("right") > ob.side_depth("left") * 3.0 and is_equal_approx(ob.side_depth("left") + ob.side_depth("right"), t), "80%% read, most pages lie on the front's side (%.4f vs %.4f)" % [ob.side_depth("right"), ob.side_depth("left")])
+	lc = ob.on_half("left", Vector3(-0.06, 0, ob.side_z("left")))
+	rc = ob.on_half("right", Vector3(0.06, 0, ob.side_z("right")))
+	check(absf(lc.distance_to(rc) - t) < 0.0005, "and shut it's still the book's thickness (%.4f)" % lc.distance_to(rc))
+	# Reading moves pages across: chapter 5 of 10, past its first half.
+	ob.chapters = []
+	for i in 10:
+		ob.chapters.append({"id": i})
+	ob.ch_idx = 4
+	ob.page_urls = ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j"]
+	ob.spread = [4, 5]
+	ob._update_read_part()
+	check(absf(ob.read_part - 0.46) < 0.001, "reading chapter 5 of 10, page 6 of 10: 46%% read (%.3f)" % ob.read_part)
+	check(Book.read_part_of({"chapter_count": 40, "unread": 10}) == 0.75 and Book.read_part_of({"chapter_count": 40, "unread": 0}) == 0.0, "before it opens, the library's counts say how far you are")
+	# A turning page bends: flat when still, curled as it turns.
+	ob._bend_flip(0.0)
+	var flat: PackedVector3Array = ob._flip_sheet.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var flat_ok := true
+	for v: Vector3 in flat:
+		flat_ok = flat_ok and absf(v.z) < 0.0002
+	check(flat_ok, "a page at rest lies flat")
+	ob._bend_flip(-1.0)
+	var bent: PackedVector3Array = ob._flip_sheet.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var edge_top := Vector3.ZERO
+	var edge_bottom := Vector3.ZERO
+	var spine_ok := true
+	for v: Vector3 in bent:
+		if v.y > 0.08 and v.x < edge_top.x:
+			edge_top = v
+		if v.y < -0.08 and v.x < edge_bottom.x:
+			edge_bottom = v
+		if absf(v.x) < 0.0001:
+			spine_ok = spine_ok and absf(v.z) < 0.0002
+	check(spine_ok and edge_top.z < -0.02, "turning, its free edge curls back while the spine end stays put (edge z %.3f)" % edge_top.z)
+	check(edge_top.z < edge_bottom.z - 0.003, "the top curls more than the bottom, so the curl runs corner to corner")
+	var arc := 0.0
+	var prev := Vector3(0, edge_top.y, 0)
+	var row: Array[Vector3] = []
+	for v: Vector3 in bent:
+		if is_equal_approx(v.y, edge_top.y) and v.z < 0.00015:
+			row.append(v)
+	row.sort_custom(func(a: Vector3, b: Vector3) -> bool: return a.x > b.x)
+	for v: Vector3 in row:
+		arc += Vector2(v.x - prev.x, v.z - prev.z).length()
+		prev = v
+	check(absf(arc - 0.13 * 0.96) < 0.01, "and the paper keeps its length (%.3f m)" % arc)
 	ob.queue_free()
 
 
@@ -159,12 +207,12 @@ func _test_fold() -> void:
 	# Shut, the open book's spine sits on the closed book's spine.
 	var spine_mid := book.global_transform.affine_inverse() * ob.to_global(ob._spine_face.position)
 	check(absf(spine_mid.x - Book.WIDTH / 2.0) < 0.003 and absf(spine_mid.z) < 0.003, "folded shut, the spine is where the closed book's is (%s)" % spine_mid)
-	var front := book.global_transform.affine_inverse() * ob.to_global(ob.on_half("right", Vector3(0.06, 0, ob.cover_z)))
+	var front := book.global_transform.affine_inverse() * ob.to_global(ob.on_half("right", Vector3(0.06, 0, ob.side_z("right"))))
 	check(absf(front.z - book.thickness / 2.0) < 0.002, "and the front cover where its front is (%s)" % front)
 	book.pry(0.5, true)
-	var back_before := ob.to_global(ob.on_half("left", Vector3(-0.06, 0, ob.cover_z)))
+	var back_before := ob.to_global(ob.on_half("left", Vector3(-0.06, 0, ob.side_z("left"))))
 	book.pry(0.8, true)
-	var back_after := ob.to_global(ob.on_half("left", Vector3(-0.06, 0, ob.cover_z)))
+	var back_after := ob.to_global(ob.on_half("left", Vector3(-0.06, 0, ob.side_z("left"))))
 	check(back_before.distance_to(back_after) < 0.001, "pulling the front cover keeps the back half still")
 	check(not book._closed.visible and ob.visible, "while pulled open the open book shows")
 	book.cancel_pry()

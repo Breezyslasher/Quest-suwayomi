@@ -9,7 +9,13 @@ extends Node3D
 
 signal chapter_read(chapter_id: int)
 
-const FLIP_TIME := 0.32
+const FLIP_TIME := 0.42
+## How far a turning page curls (radians at its free edge, at the most),
+## how much more its top curls than its bottom, and its mesh resolution.
+const FLIP_BEND := 1.1
+const FLIP_CORNER := 0.3
+const FLIP_STEPS := 24
+const FLIP_ROWS := 4
 ## Open halves angle toward the reader slightly, like a real book.
 const OPEN_TILT_DEG := 4.0
 const LAST := -1
@@ -42,11 +48,17 @@ var _full_mat: StandardMaterial3D
 var _flip: Node3D
 var _flip_front: MeshInstance3D
 var _flip_back: MeshInstance3D
+var _flip_sheet: MeshInstance3D
+var _flip_faces := {}  # "front"/"back" -> {"mesh", "size" of its picture}
 var _header: Label3D
 var _counter: Label3D
 var _status: Label3D
-## The covers' depth behind the page (half the book's thickness).
-var cover_z := -0.008
+## How much has been read (see set_read_part).
+var read_part := 0.5
+## Fewest pages a side keeps (a few sheets and the endpaper).
+const MIN_STACK := 0.0015
+var _board_mat: StandardMaterial3D
+var _block_mat: ShaderMaterial
 ## While the book is folding open or shut, whoever folds it sets the halves.
 var folding := false
 ## The halves' resting angle for the current spread (flat for a wide page).
@@ -74,13 +86,9 @@ func build(width: float, height: float, color: Color, thickness: float = 0.025) 
 	page_h = height
 	board_color = color
 	_spine_w = thickness
-	# Each half's pages are half the book: the covers sit that far behind
-	# the page you read.
-	cover_z = HINGE_Z - thickness / 2.0
-	var board := Mats.lit(board_color, 0.6)
-	var edges := ShaderMaterial.new()
-	edges.shader = PAGE_BLOCK_SHADER
-	var inner := thickness / 2.0  # the covers start where the spine ends
+	_board_mat = Mats.lit(board_color, 0.6)
+	_block_mat = ShaderMaterial.new()
+	_block_mat.shader = PAGE_BLOCK_SHADER
 	for side in ["left", "right"]:
 		# The half turns about the gutter line on the page surface, so closed
 		# the two pages lie face to face.
@@ -93,14 +101,10 @@ func build(width: float, height: float, color: Color, thickness: float = 0.025) 
 		leaf.position = Vector3(0, 0, -HINGE_Z)
 		root.add_child(leaf)
 		var sign := -1.0 if side == "left" else 1.0
-		var board_w := page_w - inner
-		Mats.box(leaf, Vector3(board_w, page_h, 0.003), Vector3(sign * (inner + board_w / 2.0), 0, cover_z + 0.0015), board)
-		var block_d := HINGE_Z - 0.0003 - (cover_z + 0.0003)
-		var block_w := page_w - 0.003 - 0.0008  # just off the gutter
-		Mats.box(leaf, Vector3(block_w, page_h - 0.006, block_d), Vector3(sign * (0.0008 + block_w / 2.0), 0, cover_z + 0.0003 + block_d / 2.0), edges)
 		var mat := _page_material()
 		var page := _quad(leaf, Vector2(page_w * 0.96, page_h * 0.96), Vector3(sign * page_w / 2.0, 0, HINGE_Z), mat)
-		_halves[side] = {"root": root, "leaf": leaf, "page": page, "mat": mat}
+		_halves[side] = {"root": root, "leaf": leaf, "page": page, "mat": mat, "stack": null}
+		_build_stack(side)
 	_full_mat = _page_material()
 	_full = _quad(self, Vector2(page_w * 2.0, page_h), Vector3(0, 0, HINGE_Z + 0.0005), _full_mat)
 	_full.visible = false
@@ -108,10 +112,21 @@ func build(width: float, height: float, color: Color, thickness: float = 0.025) 
 	_flip.name = "Flip"
 	_flip.position = Vector3(0, 0, 0.006)
 	add_child(_flip)
-	_flip_front = _quad(_flip, Vector2(page_w * 0.96, page_h * 0.96), Vector3(-page_w / 2.0, 0, 0.0004), _page_material())
-	_flip_back = _quad(_flip, Vector2(page_w * 0.96, page_h * 0.96), Vector3(-page_w / 2.0, 0, -0.0004), _page_material())
-	_flip_back.rotation.y = PI
-	Mats.box(_flip, Vector3(page_w * 0.96, page_h * 0.96, 0.0006), Vector3(-page_w / 2.0, 0, 0), Mats.lit(Color(0.93, 0.91, 0.86), 0.9))
+	# The turning page: a paper sheet and the two pictures on it, bent anew
+	# each frame of the turn (see _bend_flip).
+	_flip_sheet = MeshInstance3D.new()
+	_flip_sheet.name = "Sheet"
+	_flip_sheet.material_override = PAGE_EDGE_MAT
+	_flip.add_child(_flip_sheet)
+	for side: String in ["front", "back"]:
+		var mi := MeshInstance3D.new()
+		mi.name = side.capitalize()
+		mi.material_override = _page_material()
+		_flip.add_child(mi)
+		_flip_faces[side] = {"mesh": mi, "size": Vector2(page_w * 0.96, page_h * 0.96)}
+	_flip_front = _flip_faces.front.mesh
+	_flip_back = _flip_faces.back.mesh
+	_bend_flip(0.0)
 	_flip.visible = false
 	_header = Mats.label(self, "", 0.00022, Color(0.97, 0.93, 0.84), Vector3(0, page_h / 2.0 + 0.012, 0.004), 40)
 	_header.outline_size = 8
@@ -132,20 +147,14 @@ func build(width: float, height: float, color: Color, thickness: float = 0.025) 
 ## joined to the spine's edges, and the spine bends round as the book
 ## closes.
 func dress(front: Material, back: Material, spine: Material, title: Label3D, volume: Label3D) -> void:
-	var inner := _spine_w / 2.0
-	# The covers start at the spine, so the strip of the picture that a real
-	# cover wraps round into the hinge is left out.
-	var cut := inner / page_w
-	var f := _cover_quad(_halves.right.leaf, inner, page_w, 1.0 - cut, 0.0, front)
-	f.name = "FrontCover"
-	var b := _cover_quad(_halves.left.leaf, -inner, -page_w, cut, 1.0, back)
-	b.name = "BackCover"
+	_front_mat = front
+	_back_mat = back
+	for side: String in ["left", "right"]:
+		_build_stack(side)
 	_spine = MeshInstance3D.new()
 	_spine.name = "Spine"
 	add_child(_spine)
 	_spine_mat = spine
-	_front_mat = front
-	_back_mat = back
 	_edge_mat = PAGE_EDGE_MAT
 	_spine_face = Node3D.new()
 	_spine_face.name = "SpineFace"
@@ -158,10 +167,65 @@ func dress(front: Material, back: Material, spine: Material, title: Label3D, vol
 	_shape_spine()
 
 
+## How much of the book has been read, 0 to 1. The pages read lie on the
+## front cover's side (the right half: manga open from the right) and the
+## rest on the back cover's, so the book falls open at your place.
+func set_read_part(part: float) -> void:
+	part = clampf(part, 0.0, 1.0)
+	if absf(part - read_part) < 0.004:
+		return
+	read_part = part
+	for side: String in ["left", "right"]:
+		_build_stack(side)
+	if _spine != null:
+		_shape_spine()
+
+
+## How deep a half's pages are: its share of the book's thickness (each
+## side always keeps a few sheets).
+func side_depth(side: String) -> float:
+	var share := read_part if side == "right" else 1.0 - read_part
+	return MIN_STACK + (_spine_w - 2.0 * MIN_STACK) * share
+
+
+## The back of a half's pages, where its cover lies.
+func side_z(side: String) -> float:
+	return HINGE_Z - side_depth(side)
+
+
+## A half's pages and cover board (and its cover picture, once dressed),
+## rebuilt when the reading moves enough pages across.
+func _build_stack(side: String) -> void:
+	var half: Dictionary = _halves[side]
+	if half.stack != null:
+		(half.stack as Node).queue_free()
+	var stack := Node3D.new()
+	stack.name = "Stack"
+	(half.leaf as Node3D).add_child(stack)
+	half.stack = stack
+	var sign := -1.0 if side == "left" else 1.0
+	var cz := side_z(side)
+	var inner := _spine_w / 2.0  # the covers start where the spine ends
+	var board_w := page_w - inner
+	Mats.box(stack, Vector3(board_w, page_h, 0.003), Vector3(sign * (inner + board_w / 2.0), 0, cz + 0.0015), _board_mat)
+	var block_d := HINGE_Z - 0.0003 - (cz + 0.0003)
+	var block_w := page_w - 0.003 - 0.0008  # just off the gutter
+	Mats.box(stack, Vector3(block_w, page_h - 0.006, block_d), Vector3(sign * (0.0008 + block_w / 2.0), 0, cz + 0.0003 + block_d / 2.0), _block_mat)
+	if _front_mat == null:
+		return
+	# The covers start at the spine, so the strip of the picture that a real
+	# cover wraps round into the hinge is left out (the spine shows it).
+	var cut := inner / page_w
+	if side == "right":
+		_cover_quad(stack, inner, page_w, 1.0 - cut, 0.0, _front_mat, cz).name = "FrontCover"
+	else:
+		_cover_quad(stack, -inner, -page_w, cut, 1.0, _back_mat, cz).name = "BackCover"
+
+
 ## A cover picture on a half's back, from x0 (at the spine) to x1 (the fore
 ## edge), facing out behind the book, showing u0..u1 of the picture.
-func _cover_quad(leaf: Node3D, x0: float, x1: float, u0: float, u1: float, mat: Material) -> MeshInstance3D:
-	var z := cover_z - 0.0002
+func _cover_quad(leaf: Node3D, x0: float, x1: float, u0: float, u1: float, mat: Material, cz: float) -> MeshInstance3D:
+	var z := cz - 0.0002
 	var top := page_h / 2.0
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
@@ -216,11 +280,11 @@ func _shape_spine() -> void:
 	# Where the spine leaves each cover: at the covers' edges when open; as it
 	# shuts the covers reach on to the corners (the strip between is cover).
 	var attach := inner * (1.0 - shut)
-	var z := cover_z - 0.0002
-	var p0 := on_half("left", Vector3(-attach, 0, z))
-	var c0 := on_half("left", Vector3(0, 0, z))
-	var c1 := on_half("right", Vector3(0, 0, z))
-	var p3 := on_half("right", Vector3(attach, 0, z))
+	var zs := {"left": side_z("left") - 0.0002, "right": side_z("right") - 0.0002}
+	var p0 := on_half("left", Vector3(-attach, 0, zs.left))
+	var c0 := on_half("left", Vector3(0, 0, zs.left))
+	var c1 := on_half("right", Vector3(0, 0, zs.right))
+	var p3 := on_half("right", Vector3(attach, 0, zs.right))
 	var path: Array[Vector3] = [p0]
 	for q: Vector3 in [c0, c1, p3]:
 		if q.distance_to(path[path.size() - 1]) > 0.00001:
@@ -278,7 +342,7 @@ func _shape_spine() -> void:
 			# Front: u runs 1 at the spine to 0 at the fore edge; back: 0 to 1.
 			var u := (1.0 - absf(x) / page_w) if side == "right" else absf(x) / page_w
 			for y: float in [top, -top]:
-				corners.append([on_half(side, Vector3(x, y, z)), Vector2(u, 0.0 if y > 0 else 1.0)])
+				corners.append([on_half(side, Vector3(x, y, zs[side])), Vector2(u, 0.0 if y > 0 else 1.0)])
 		var order := [0, 2, 3, 0, 3, 1] if side == "right" else [0, 3, 2, 0, 1, 3]
 		for j: int in order:
 			strip.set_normal(sn)
@@ -291,7 +355,10 @@ func _shape_spine() -> void:
 	_spine.set_surface_override_material(2, _back_mat)
 	_spine.set_surface_override_material(3, _front_mat)
 	# The title rides on the middle of the spine, between the corners.
-	var face_n := Vector3.UP.cross(p3 - p0).normalized()
+	# (On the stretch across the back, which slants when one side holds more
+	# pages; nearly open flat that stretch is tiny, so go by the whole spine.)
+	var across := c1 - c0 if c0.distance_to(c1) > 0.004 else p3 - p0
+	var face_n := Vector3.UP.cross(across).normalized()
 	_spine_face.position = (c0 + c1) / 2.0 + face_n * 0.0004
 	_spine_face.basis = Basis.looking_at(-face_n, Vector3.UP)  # labels face +z
 
@@ -475,6 +542,7 @@ func _apply(new_spread: Array, dir: int, gen: int) -> void:
 		_layout(textures)
 	_busy = false
 	_update_labels()
+	_update_read_part()
 	_save_progress()
 	_prefetch()
 
@@ -531,7 +599,9 @@ func _set_page(mi: MeshInstance3D, mat: StandardMaterial3D, page: Dictionary, ar
 
 
 ## Turn the page: the page on the side you're leaving lifts and swings over
-## the spine, showing the next page on its back.
+## the spine, showing the next page on its back. It bends like paper: the
+## free edge trails behind as it lifts, the lower corner (where you'd take
+## it) a little ahead, and it lies flat again as it lands.
 func _flip_to(pages: Array, dir: int) -> void:
 	# Forward in right-to-left reading moves the left page over to the right.
 	var leaving := _second_side() if dir > 0 else _first_side()
@@ -544,30 +614,162 @@ func _flip_to(pages: Array, dir: int) -> void:
 	var start := tilt if from_left else PI - tilt
 	var end := PI - tilt if from_left else tilt
 	# Face showing at the start = the page being turned; face at the end = new page.
-	var start_face := _flip_front if from_left else _flip_back
-	var end_face := _flip_back if from_left else _flip_front
+	var start_face := "front" if from_left else "back"
+	var end_face := "back" if from_left else "front"
 	_copy_page(leaving_half.page, start_face)
 	var new_arriving: Dictionary = pages[0] if dir > 0 else pages[1]
 	var new_leaving: Dictionary = pages[1] if dir > 0 else pages[0]
-	_set_page(end_face, end_face.material_override, new_arriving, Vector2(page_w, page_h))
+	_set_flip_face(end_face, new_arriving)
 	_set_page(leaving_half.page, leaving_half.mat, new_leaving, Vector2(page_w, page_h))
+	var turning := signf(end - start)
 	_flip.rotation.y = start
+	_bend_flip(0.0)
 	_flip.visible = true
-	var t := create_tween().set_trans(Tween.TRANS_SINE).set_ease(Tween.EASE_IN_OUT)
-	t.tween_property(_flip, "rotation:y", end, FLIP_TIME)
+	var t := create_tween()
+	t.tween_method(func(v: float) -> void:
+		var eased := 0.5 - 0.5 * cos(PI * v)
+		_flip.rotation.y = lerpf(start, end, eased)
+		# Most bent just after it lifts, easing out as it comes down.
+		_bend_flip(-turning * FLIP_BEND * sin(PI * pow(v, 0.8))), 0.0, 1.0, FLIP_TIME)
 	await t.finished
+	_bend_flip(0.0)
 	var arriving_half: Dictionary = _halves[arriving]
 	_set_page(arriving_half.page, arriving_half.mat, new_arriving, Vector2(page_w, page_h))
 	_flip.visible = false
 
 
-func _copy_page(from: MeshInstance3D, to: MeshInstance3D) -> void:
+func _copy_page(from: MeshInstance3D, face: String) -> void:
 	var src: StandardMaterial3D = from.material_override
-	var dst: StandardMaterial3D = to.material_override
+	var f: Dictionary = _flip_faces[face]
+	var dst: StandardMaterial3D = (f.mesh as MeshInstance3D).material_override
 	dst.albedo_texture = src.albedo_texture
 	dst.albedo_color = src.albedo_color
-	(to.mesh as QuadMesh).size = (from.mesh as QuadMesh).size
-	to.visible = from.visible
+	f.size = (from.mesh as QuadMesh).size
+	(f.mesh as MeshInstance3D).visible = from.visible
+
+
+func _set_flip_face(face: String, page: Dictionary) -> void:
+	var f: Dictionary = _flip_faces[face]
+	var mi: MeshInstance3D = f.mesh
+	if page.texture == null:
+		mi.visible = false
+		return
+	mi.visible = true
+	var mat: StandardMaterial3D = mi.material_override
+	mat.albedo_texture = page.texture
+	var b := Settings.page_brightness
+	mat.albedo_color = Color(b, b, b)
+	f.size = page_fit(float(page.aspect), Vector2(page_w, page_h))
+
+
+## A page picture's size inside `area`, keeping its shape.
+static func page_fit(aspect: float, area: Vector2) -> Vector2:
+	var h := area.y * 0.97
+	var w := h * aspect
+	if w > area.x * 0.97:
+		w = area.x * 0.97
+		h = w / aspect
+	return Vector2(w, h)
+
+
+## Bend the turning page. It lies along -x from the spine (x = 0); `bend` is
+## how far (radians) its free edge turns away from where the spine end
+## points, positive towards +z. The bend grows towards the free edge, and
+## more at the top than the bottom, so the curl runs corner to corner.
+func _bend_flip(bend: float) -> void:
+	var length := page_w * 0.96
+	var half_h := page_h * 0.96 / 2.0
+	# Each row's centre line, walked out from the spine in small steps.
+	var rows: Array = []
+	for j in FLIP_ROWS + 1:
+		var y := -half_h + 2.0 * half_h * j / FLIP_ROWS
+		var corner := 1.0 + FLIP_CORNER * y / half_h
+		var pts := PackedVector3Array([Vector3(0, y, 0)])
+		var ns := PackedVector3Array([Vector3(0, 0, 1)])
+		var at := Vector3(0, y, 0)
+		for i in FLIP_STEPS:
+			var s := (i + 0.5) / FLIP_STEPS
+			var a := bend * corner * s * s
+			var d := Vector3(-cos(a), 0, sin(a))
+			at += d * (length / FLIP_STEPS)
+			pts.append(at)
+			var s1 := float(i + 1) / FLIP_STEPS
+			var a1 := bend * corner * s1 * s1
+			ns.append(Vector3(sin(a1), 0, cos(a1)))
+		rows.append({"pts": pts, "ns": ns, "y": y})
+	# The paper, both sides.
+	var sheet := SurfaceTool.new()
+	sheet.begin(Mesh.PRIMITIVE_TRIANGLES)
+	_bent_quad(sheet, rows, 0.0, length, -half_h, half_h, 0.0001, false)
+	_bent_quad(sheet, rows, 0.0, length, -half_h, half_h, -0.0001, true)
+	_flip_sheet.mesh = sheet.commit()
+	# The pictures, centred on the page like the halves' (front faces +z).
+	for face: String in ["front", "back"]:
+		var size: Vector2 = _flip_faces[face].size
+		var mid := page_w / 2.0
+		var st := SurfaceTool.new()
+		st.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var back := face == "back"
+		_bent_quad(st, rows, mid - size.x / 2.0, mid + size.x / 2.0, -size.y / 2.0, size.y / 2.0, -0.0006 if back else 0.0006, back)
+		(_flip_faces[face].mesh as MeshInstance3D).mesh = st.commit()
+
+
+## Part of the bent sheet from s0 to s1 along it (from the spine) and y0 to
+## y1 up it, `lift` off its centre (+ on the front), facing front or back.
+## Pictures read the right way round from either side.
+func _bent_quad(st: SurfaceTool, rows: Array, s0: float, s1: float, y0: float, y1: float, lift: float, back: bool) -> void:
+	var length := page_w * 0.96
+	var cols := FLIP_STEPS
+	var grid: Array = []  # [i][j] -> [pos, normal, uv]
+	for i in cols + 1:
+		var s := lerpf(s0, s1, float(i) / cols)
+		var col: Array = []
+		for j in FLIP_ROWS + 1:
+			var y := lerpf(y0, y1, float(j) / FLIP_ROWS)
+			# Between the rows either side of y, and the steps either side of s.
+			var r := clampf((y + page_h * 0.48) / (page_h * 0.96) * FLIP_ROWS, 0.0, FLIP_ROWS)
+			var r0 := mini(int(r), FLIP_ROWS - 1)
+			var rt := r - r0
+			var k := clampf(s / length * FLIP_STEPS, 0.0, FLIP_STEPS)
+			var k0 := mini(int(k), FLIP_STEPS - 1)
+			var kt := k - k0
+			var p := Vector3.ZERO
+			var n := Vector3.ZERO
+			for rr: int in [r0, r0 + 1]:
+				var w := (1.0 - rt) if rr == r0 else rt
+				var row: Dictionary = rows[rr]
+				p += ((row.pts as PackedVector3Array)[k0].lerp((row.pts as PackedVector3Array)[k0 + 1], kt)) * w
+				n += ((row.ns as PackedVector3Array)[k0].lerp((row.ns as PackedVector3Array)[k0 + 1], kt)) * w
+			p.y = y
+			n = n.normalized()
+			var u := float(i) / cols
+			# Front: the far edge (s1) is the picture's left; back: its right.
+			var uv := Vector2(u if back else 1.0 - u, 1.0 - float(j) / FLIP_ROWS)
+			col.append([p + n * lift, n if not back else -n, uv])
+		grid.append(col)
+	for i in cols:
+		for j in FLIP_ROWS:
+			var a: Array = grid[i][j]
+			var b: Array = grid[i + 1][j]
+			var c: Array = grid[i + 1][j + 1]
+			var d: Array = grid[i][j + 1]
+			# Clockwise as seen from the side it faces.
+			var order := [c, d, a, c, a, b] if not back else [c, a, d, c, b, a]
+			for v: Array in order:
+				st.set_normal(v[1])
+				st.set_uv(v[2])
+				st.add_vertex(v[0])
+
+
+## The pages read move across as you read: chapters before this one, and
+## how far into this one.
+func _update_read_part() -> void:
+	if chapters.is_empty() or sample:
+		return
+	var into := 0.0
+	if not page_urls.is_empty() and not spread.is_empty():
+		into = float(int(spread.max()) + 1) / page_urls.size()
+	set_read_part((ch_idx + into) / chapters.size())
 
 
 func _prefetch() -> void:

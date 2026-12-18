@@ -64,7 +64,7 @@ like any PC VR app.
 | Sit in a chair, sofa or stool | Point at the seat (it says "Sit") + trigger | Aim dot + left mouse |
 | Get up | Move the left stick, or press the seat again | WASD, or click the seat again |
 
-Books open and close like real ones: the covers fold out round the spine and fold shut again, and each half of the open book is a stack of pages half the book's thickness, so long series feel thick in your hands. Pulling a book open with both hands follows your hands; let go past halfway and it opens the rest of the way, before that and it falls shut.
+Books open and close like real ones: the covers fold out round the spine and fold shut again, and the pages are split between the two halves by how far you've read: a series you're 80% through falls open with most of its thickness on the left, a new one with it all on the right. Long series feel thick in your hands. Turning a page bends it like paper, with the outer corner leading and the top curling a little ahead of the bottom. Pulling a book open with both hands follows your hands; let go past halfway and it opens the rest of the way, before that and it falls shut.
 
 Everything in the rooms and stores is solid in its own shape: a dropped book lands on a seat cushion, a table top or a bookcase shelf, and falls between chair legs, and you can't walk through furniture or walls (on the desktop too, where you slide along a wall you walk into). Leafy plants, too detailed to be worth it, are solid as a box.
 

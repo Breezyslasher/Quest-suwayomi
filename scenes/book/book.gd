@@ -622,6 +622,8 @@ func _ensure_open() -> void:
 	_open = OpenBook.new()
 	_open.name = "Open"
 	add_child(_open)
+	# It falls open at your place: the chapters you've read on one side.
+	_open.read_part = read_part_of(manga) if not (for_sale and not is_owned()) else 0.0
 	_open.build(WIDTH, HEIGHT, _colors.spine, thickness)
 	# The outside shows the real covers and spine (the same materials as
 	# the closed book, so they fill in as their images arrive).
@@ -630,6 +632,17 @@ func _ensure_open() -> void:
 		_build_back()
 	_open.chapter_read.connect(_on_chapter_read)
 	_fold_pose(0.0, 1.0, true, false)
+
+
+## How far through the series you are, from the library's counts (the
+## reader refines it once it knows the chapter and page). All read, it
+## starts again from the beginning, as the reader does.
+static func read_part_of(m: Dictionary) -> float:
+	var count := int(m.get("chapter_count", 0))
+	var unread := int(m.get("unread", count))
+	if count <= 0 or unread <= 0:
+		return 0.0
+	return clampf(float(count - unread) / count, 0.0, 1.0)
 
 
 ## The open book part way between shut (f = 0, exactly where the closed
@@ -644,8 +657,11 @@ func _fold_pose(f: float, size: float, keep_back: bool, slide: bool) -> void:
 	if slide:
 		turn *= 1.0 - f
 	var b := Basis(Vector3.UP, turn)
-	# The spine's edge, where the closed book has it.
-	var pos := Vector3(WIDTH / 2.0, 0, 0) - b * Vector3(0, 0, OpenBook.HINGE_Z * size)
+	# The spine's edge, where the closed book has it. Shut, the pages meet
+	# off centre when more is read on one side, so shift it to fill the
+	# closed book exactly.
+	var off := (_open.side_depth("right") - _open.side_depth("left")) / 2.0
+	var pos := Vector3(WIDTH / 2.0, 0, -off * size) - b * Vector3(0, 0, OpenBook.HINGE_Z * size)
 	if slide:
 		pos = pos.lerp(Vector3.ZERO, f)
 	_open.transform = Transform3D(b.scaled(Vector3.ONE * size), pos)
@@ -703,7 +719,7 @@ func _fold_shut(from_size: float, keep_back: bool, slide: bool) -> void:
 ## So a floating open book can be pointed at and grabbed again.
 func _ensure_open_collider() -> void:
 	if _open_body == null:
-		var back := _open.cover_z - 0.004
+		var back := OpenBook.HINGE_Z - thickness - 0.004
 		var front := OpenBook.HINGE_Z + 0.002
 		_open_body = Mats.collider(_open, Vector3(WIDTH * 2.0, HEIGHT, front - back), Vector3(0, 0, (front + back) / 2.0), BOOK_LAYER)
 		_open_body.set_meta("book", self)

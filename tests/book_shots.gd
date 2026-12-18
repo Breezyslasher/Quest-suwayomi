@@ -38,6 +38,32 @@ func _ready() -> void:
 	cam.look_at(at)
 	await _shot("opening")
 	await _wait(1.0)
+	# A page turning, posed a quarter, half and three quarters of the way.
+	var ob: OpenBook = book._open
+	var tilt := deg_to_rad(OpenBook.OPEN_TILT_DEG)
+	cam.global_position = at + Vector3(0.35, 0.3, 0.55)
+	cam.look_at(at)
+	for v: float in [0.25, 0.5, 0.75]:
+		ob._flip.visible = true
+		ob._flip_faces.front.mesh.visible = true
+		ob._flip_faces.back.mesh.visible = true
+		var eased := 0.5 - 0.5 * cos(PI * v)
+		ob._flip.rotation.y = lerpf(tilt, PI - tilt, eased)
+		ob._bend_flip(-OpenBook.FLIP_BEND * sin(PI * pow(v, 0.8)))
+		await _frames(2)
+		await _shot("turn_%d" % int(v * 100))
+	ob._flip.visible = false
+	# Falls open at your place: a fifth read, then four fifths.
+	for part: float in [0.2, 0.8]:
+		ob.set_read_part(part)
+		cam.global_position = at + Vector3(0.0, 0.75, 0.1)
+		cam.look_at(at, Vector3.FORWARD)
+		await _frames(3)
+		await _shot("read_%d" % int(part * 100))
+		cam.global_position = at + Vector3(0.25, 0.05, -0.55)
+		cam.look_at(at)
+		await _frames(3)
+		await _shot("read_%d_back" % int(part * 100))
 	var views := {"front": Vector3(0, 0, 0.7), "back": Vector3(0, 0, -0.7), "side": Vector3(0.3, 0.05, -0.12), "back_angle": Vector3(0.35, 0.15, -0.45), "top": Vector3(0.0, 0.32, -0.02), "front_angle": Vector3(0.45, 0.12, 0.35)}
 	for v: String in views:
 		cam.global_position = at + (views[v] as Vector3)
