@@ -758,6 +758,40 @@ func _test_seats(home: HomeRoom, theme: String) -> void:
 	p.queue_free()
 
 
+## Room sounds: what's outside for the view, season and light, fires where
+## something burns, and more of the outside with the windows open.
+func _test_ambience(home: HomeRoom, theme: String) -> void:
+	var amb: Ambience = home._ambience
+	check(amb != null and not amb._outside.is_empty(), "%s: sounds from outside" % theme)
+	var names := amb._outside.map(func(p: AudioStreamPlayer) -> String: return str(p.name))
+	var all_loaded := amb._outside.all(func(p: AudioStreamPlayer) -> bool: return p.stream != null and p.playing and (p.stream as AudioStreamOggVorbis).loop)
+	check(all_loaded and names.size() == Ambience.layers(str(RoomTheme.data(theme).outside), home.season_name, Settings.lighting).size(), "%s: each layer loaded, looping and playing (%s)" % [theme, ", ".join(names)])
+	var fires := {"study": 0, "penthouse": 0, "treehouse": 2, "suburban": 1}
+	check(amb._fires.size() == fires[theme] and amb._fires.all(func(p: AudioStreamPlayer3D) -> bool: return p.playing), "%s: a fire crackling wherever one burns (%d)" % [theme, amb._fires.size()])
+	# Windows open: the outside comes in, louder and clearer.
+	var shut_db := amb._outside[0].volume_db
+	for w: RoomWindow in home.windows:
+		if not w.is_open:
+			w.press()
+	for i in 90:
+		await get_tree().process_frame
+	check(amb._open > 0.99 and amb._outside[0].volume_db > shut_db + 10.0 and amb._filter.cutoff_hz > 10000.0, "%s: open windows let the outside in (%.1f dB -> %.1f dB)" % [theme, shut_db, amb._outside[0].volume_db])
+	for w: RoomWindow in home.windows:
+		w.press()
+	# The sound setting, and being away in a bookstore.
+	var was := Settings.ambience
+	Settings.ambience = "off"
+	home.apply_settings()
+	check(amb._outside.all(func(p: AudioStreamPlayer) -> bool: return p.stream_paused), "%s: sounds off on the wrist menu silences it" % theme)
+	Settings.ambience = was
+	home.apply_settings()
+	home.visible = false
+	await get_tree().process_frame
+	check(amb._outside.all(func(p: AudioStreamPlayer) -> bool: return p.stream_paused), "%s: silent while you're away in a bookstore" % theme)
+	home.visible = true
+	await get_tree().process_frame
+
+
 func _test_rooms() -> void:
 	var saved := [Settings.room_theme, Settings.season]
 	var want := {"study": 2, "penthouse": 1, "treehouse": 8, "suburban": 3}
@@ -793,6 +827,8 @@ func _test_rooms() -> void:
 			check(clash == 0, "%s (%d series): no window behind a bookcase" % [theme, n])
 			if n == 10:
 				await _test_seats(home, theme)
+			if n == 10:
+				await _test_ambience(home, theme)
 			if theme == "treehouse":
 				await _test_treehouse(home, n)
 			check(home._outdoors != null and home._outdoors.kind == str(RoomTheme.data(theme).outside), "%s: its view outside" % theme)
@@ -818,6 +854,14 @@ func _test_rooms() -> void:
 				check(theme == "penthouse" or tex.resource_path.contains("snow"), "%s: snow on the ground in winter" % theme)
 			home.queue_free()
 			await get_tree().process_frame
+	# What plays outside when.
+	var summer_night := Ambience.layers("forest", "summer", "lamp")
+	var winter_day := Ambience.layers("garden", "winter", "day")
+	var city_day := Ambience.layers("city", "spring", "day")
+	check(summer_night.has("crickets") and summer_night.has("owl") and not summer_night.has("birds"), "sounds: crickets and an owl on a summer night in the woods")
+	check(not winter_day.has("birds") and not winter_day.has("crickets") and winter_day.has("wind_soft"), "sounds: no birds or crickets in winter, just the wind")
+	check(city_day.has("city") and not city_day.has("birds"), "sounds: the city, not birds, from the penthouse")
+	check(Ambience.layers("street", "spring", "day").has("street") and Ambience.layers("garden", "spring", "day").has("birds"), "sounds: cars on the street, birds in the garden")
 	check(Outdoors.season_for_month(1) == "winter" and Outdoors.season_for_month(4) == "spring" and Outdoors.season_for_month(7) == "summer" and Outdoors.season_for_month(10) == "autumn" and Outdoors.season_for_month(12) == "winter", "seasons by month")
 	Settings.season = "auto"
 	check(Settings.season_now() == Outdoors.season_for_month(int(Time.get_date_dict_from_system().month)), "auto follows today's date")

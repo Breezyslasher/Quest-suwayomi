@@ -10,7 +10,7 @@ signal stores_pressed
 signal home_pressed
 
 const W := 0.26
-const H := 0.399
+const H := 0.441
 
 var _rtl: UIButton
 var _spread: UIButton
@@ -21,6 +21,7 @@ var _turn: UIButton
 var _spine: UIButton
 var _room: UIButton
 var _season: UIButton
+var _sound: UIButton
 var _status: Label3D
 
 
@@ -90,7 +91,12 @@ func _ready() -> void:
 		var seasons: Array = ["auto"] + Outdoors.SEASONS
 		Settings.season = seasons[(seasons.find(Settings.season) + 1) % seasons.size()]
 		_save())
-	var hint := Mats.label(self, "Stick on the book hand: left/right turns pages, up/down resizes.", 0.00026, Color(0.6, 0.62, 0.7), Vector3(0, y - step * 7 + 0.004, 0), 34)
+	_sound = UIButton.make(self, "", bw, Vector3(-x, y - step * 7, 0), Color(0.3, 0.26, 0.36))
+	_sound.pressed.connect(func() -> void:
+		var levels: Array = ["normal", "low", "off"]
+		Settings.ambience = levels[(levels.find(Settings.ambience) + 1) % levels.size()]
+		_save())
+	var hint := Mats.label(self, "Stick on the book hand: left/right turns pages, up/down resizes.", 0.00026, Color(0.6, 0.62, 0.7), Vector3(0, y - step * 8 + 0.004, 0), 34)
 	hint.width = W / 0.00026 * 0.9
 	hint.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -116,4 +122,5 @@ func _refresh() -> void:
 	_room.text = "Room: %s" % RoomTheme.NAMES.get(RoomTheme.valid(Settings.room_theme), "Study")
 	var season_text: String = Settings.season_now().capitalize()
 	_season.text = ("Season: Auto (%s)" % season_text) if Settings.season == "auto" else ("Season: %s" % season_text)
+	_sound.text = "Sounds: %s" % Settings.ambience.capitalize()
 	_spine.text = "Spines: Edge" if Settings.spine_style == "edge_wrap" else "Spines: Blurred"

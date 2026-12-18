@@ -41,6 +41,9 @@ var _building_upper := false
 var _on_floor := -1
 ## Bedside and other reading lamps, as bright as the main lamp.
 var _reading_lights: Array[Light3D] = []
+## The room's sounds, and where fires crackle ([position, dB]).
+var _ambience: Ambience
+var _fire_spots: Array = []
 ## The upstairs shelves this room was built with.
 var _built_upstairs := {}
 var _static: Node3D
@@ -112,6 +115,7 @@ func build(shelves: Array) -> void:
 	_on_floor = -1
 	_fireplace = null
 	_lamp = null
+	_fire_spots.clear()
 	_shelves = shelves
 	_built_upstairs = Settings.upstairs_shelves.duplicate()
 	theme_name = RoomTheme.valid(Settings.room_theme)
@@ -169,6 +173,10 @@ func build(shelves: Array) -> void:
 	_place_cases(pieces)
 	_place_upstairs(spots, up_pieces)
 	_build_outdoors()
+	_ambience = Ambience.new()
+	_ambience.name = "Ambience"
+	_static.add_child(_ambience)
+	_ambience.setup(str(_theme.outside), season_name, Settings.lighting, _fire_spots, windows)
 	_fill_shelves()
 	apply_lighting(Settings.lighting)
 
@@ -532,6 +540,7 @@ func _furnish_treehouse() -> void:
 	_fireplace.position = Vector3(h, 0, fc)
 	_fireplace.rotation.y = -PI / 2.0
 	_static.add_child(_fireplace)
+	_fire_spots.append([Vector3(h - 0.35, 0.45, fc), -4.0])
 	_lower_lights.append(_fireplace.light)
 	Mats.model(_static, "vintage_oil_lamp", Vector3(h - 0.32, 1.29, fc - 0.6))
 	Mats.model(_static, "potted_plant_04", Vector3(h - 0.32, 1.29, fc + 0.6), 0.0, 0.8)
@@ -850,6 +859,7 @@ func _build_upstairs() -> void:
 	Mats.collider(sofa, Vector3(0.75, 0.8, 2.4), Vector3(0, 0.4, 0), 1)
 	Mats.model(_static, "WoodenTable_02", Vector3(h - 1.25, u, h / 2.0 + 0.1))
 	var stove_at := Vector3(0.55, u, h - 0.55)
+	_fire_spots.append([stove_at + Vector3(0, 0.5, 0), -12.0])
 	Mats.model(_static, "barrel_stove", stove_at, PI * 0.75)
 	Mats.box(_static, Vector3(0.12, UPPER_H + 0.4 - 0.86, 0.12), stove_at + Vector3(0, (UPPER_H + 0.4 + 0.86) / 2.0, 0), Mats.lit(Color(0.12, 0.12, 0.13), 0.5, 0.6))
 	var glow := OmniLight3D.new()
@@ -919,6 +929,7 @@ func _furnish_suburban() -> void:
 	Mats.collider(table, Vector3(1.2, 0.42, 0.78), Vector3(0, 0.21, 0), 1)
 	# In the front-left corner, its fire facing into the room.
 	var stove := Mats.model(_static, "scandinavian_masonry_heater", Vector3(-h + 0.64, 0, h - 0.72), PI)
+	_fire_spots.append([Vector3(-h + 0.64, 0.6, h - 1.2), -16.0])
 	Mats.collider(stove, Vector3(1.17, 2.36, 1.34), Vector3(0, 1.18, 0), 1)
 	var fire := OmniLight3D.new()
 	fire.position = Vector3(-h + 0.64, 0.6, h - 1.6)
@@ -1077,6 +1088,8 @@ func apply_lighting(preset: String) -> void:
 	env.reflected_light_source = Environment.REFLECTION_SOURCE_DISABLED
 	if _outdoors != null:
 		_outdoors.apply_lighting(preset)
+	if _ambience != null:
+		_ambience.set_light(str(_theme.outside), season_name, preset)
 
 
 ## A sky panorama (assets/skies), seen through the windows.

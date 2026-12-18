@@ -33,3 +33,6 @@ The comic-shop murals, halftone, checker floor, starburst and Tokyo banner in
 `assets/textures/art` are drawn by `tools/make_store_art.py` (no outside art);
 the city tower facades by `tools/make_outdoor_art.py`; the rugs by
 `tools/make_rugs.py`.
+
+The room sounds in `assets/audio` are synthesised from noise and sine waves
+by `tools/make_ambience.py` (no recordings, nothing to license).

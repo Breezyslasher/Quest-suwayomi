@@ -30,6 +30,8 @@ var lighting := "evening"
 var room_theme := "study"
 ## "auto" (by today's date) or "spring", "summer", "autumn", "winter".
 var season := "auto"
+## Room sounds: "normal", "low" or "off".
+var ambience := "normal"
 ## Treehouse bookcases upstairs: spot name -> the category shown there
 ## (-1 or missing: empty).
 var upstairs_shelves := {}
@@ -105,6 +107,7 @@ func load_settings() -> void:
 	lighting = str(cfg.get_value("comfort", "lighting", "evening"))
 	room_theme = str(cfg.get_value("room", "theme", "study"))
 	season = str(cfg.get_value("room", "season", "auto"))
+	ambience = str(cfg.get_value("room", "ambience", "normal"))
 	var up: Variant = cfg.get_value("room", "upstairs", {})
 	upstairs_shelves = up if up is Dictionary else {}
 	volume_covers = bool(cfg.get_value("covers", "volume_covers", true))
@@ -131,6 +134,7 @@ func save_settings() -> void:
 	cfg.set_value("room", "theme", room_theme)
 	cfg.set_value("room", "season", season)
 	cfg.set_value("room", "upstairs", upstairs_shelves)
+	cfg.set_value("room", "ambience", ambience)
 	cfg.set_value("covers", "volume_covers", volume_covers)
 	cfg.set_value("covers", "spine_style", spine_style)
 	cfg.set_value("stores", "show_nsfw", show_nsfw)
