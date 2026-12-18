@@ -246,7 +246,11 @@ static func solid(root: Node3D, layer: int = 1) -> void:
 		var key := [mi.mesh, exact]
 		if not _shapes.has(key):
 			if exact:
-				_shapes[key] = mi.mesh.create_trimesh_shape()
+				var tri := mi.mesh.create_trimesh_shape()
+				# Some models' surfaces face inwards (drawn two-sided): solid
+				# from both sides, or a book falls through the table top.
+				tri.backface_collision = true
+				_shapes[key] = tri
 			else:
 				var box := BoxShape3D.new()
 				var aabb := mi.mesh.get_aabb()

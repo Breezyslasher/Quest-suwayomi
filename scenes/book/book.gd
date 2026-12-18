@@ -476,6 +476,7 @@ func _build_back() -> void:
 	if _back_built or not details_ready:
 		return
 	_back_built = true
+	Diag.mark("building a back cover")
 	var url := _cover_url
 	var tex := await BackCover.texture_for(self, manga, url, not for_sale)
 	if tex == null or not is_inside_tree() or url != _cover_url:
@@ -561,6 +562,7 @@ func set_hovered(on: bool) -> void:
 
 
 func grab(hand: Node3D, head_node: Node3D, by_spine: bool = true, where_held: bool = false) -> void:
+	Diag.mark("took a book")
 	holder = hand
 	_grip_spine = by_spine
 	# Taken in the hand (not by the laser): it stays just as the hand closed
@@ -790,6 +792,7 @@ func drop() -> void:
 			if handler.is_valid() and handler.call(self):
 				return
 	state = State.DROPPED
+	Diag.mark("dropped a book")
 	_rigid = RigidBody3D.new()
 	_rigid.name = name + "_Physics"
 	_rigid.mass = mass()
@@ -882,7 +885,9 @@ func _process(delta: float) -> void:
 			else:
 				# ...then it's in your grip: it moves with the hand, but stops
 				# against walls, shelves and tables rather than pass through.
+				var t0 := Time.get_ticks_usec()
 				global_transform = _blocked_move(global_transform, target)
+				Diag.took("held book sweep", t0)
 		State.DROPPED:
 			if _rigid == null or not is_instance_valid(_rigid):
 				return

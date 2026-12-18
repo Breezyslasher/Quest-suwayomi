@@ -79,11 +79,13 @@ func _unhandled_input(event: InputEvent) -> void:
 func _physics_process(delta: float) -> void:
 	if player == null:
 		return
+	var t0 := Time.get_ticks_usec()
 	for h in player.hands:
 		h.update()
 		if h.pressed("menu"):
 			menu_pressed.emit(h.side)
 		_update_hand(h, delta)
+	Diag.took("hands", t0)
 
 
 func _update_hand(h: HandInput, delta: float) -> void:

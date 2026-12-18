@@ -52,7 +52,10 @@ static func texture_for(host: Node, manga: Dictionary, cover_url: String, keep: 
 				img.generate_mipmaps()
 			return img)
 		if cached is Image and not (cached as Image).is_empty():
-			return ImageTexture.create_from_image(cached)
+			var t0 := Time.get_ticks_usec()
+			var tex := ImageTexture.create_from_image(cached)
+			Diag.took("back cover loaded", t0)
+			return tex
 	var cover: Image = null
 	if not cover_url.is_empty():
 		cover = await ImageCache.cover_image(cover_url, keep)
@@ -227,7 +230,10 @@ static func render(host: Node, manga: Dictionary, cover: Image) -> Image:
 	await RenderingServer.frame_post_draw
 	if not is_instance_valid(vp):
 		return null
+	var t0 := Time.get_ticks_usec()
 	var img := vp.get_texture().get_image() if vp.get_texture() != null else null
+	Diag.took("back cover read back for '%s'" % str(manga.get("title", "")).left(24), t0)
+	Diag.mark("back cover drawn")
 	vp.queue_free()
 	if img == null or img.is_empty():
 		return null

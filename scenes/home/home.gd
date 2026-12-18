@@ -1186,6 +1186,7 @@ func _shift(book: Book, from: Bookcase, to: Bookcase, send_home := true) -> void
 
 ## Give each book on a bookcase its slot again after the list changed.
 func _reslot(bc: Bookcase) -> void:
+	Diag.mark("reslot a bookcase")
 	var slots := bc.slots()
 	for b in bc.books:
 		b.shelf_prev = null

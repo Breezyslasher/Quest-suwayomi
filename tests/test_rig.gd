@@ -253,7 +253,8 @@ func _test_collision() -> void:
 	world.add_child(hand)
 	await get_tree().physics_frame
 	var drops := [
-		[Vector3(0, top + 0.3, 0), top, "on the table top"],
+		# (The book hangs 10 cm in front of the hand: drop it over the middle.)
+		[Vector3(0, top + 0.3, 0.1), top, "on the table top"],
 		[Vector3(2, Bookcase.FIRST_BOARD + Bookcase.ROW_H * 2.0 + 0.2, 0.02), Bookcase.FIRST_BOARD + Bookcase.ROW_H * 2.0, "on the bookcase's shelf"],
 	]
 	for d: Array in drops:

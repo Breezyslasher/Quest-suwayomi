@@ -50,7 +50,9 @@ func cover(path: String, keep: bool = true) -> Dictionary:
 	if not bytes.is_empty():
 		var decoded := await _decode_async(bytes, COVER_MAX, true)
 		if decoded.img != null:
+			var t0 := Time.get_ticks_usec()
 			result = {"texture": ImageTexture.create_from_image(decoded.img), "colors": decoded.colors}
+			Diag.took("cover upload", t0)
 	_covers[path] = result
 	_pending.erase(path)
 	return result
@@ -90,7 +92,9 @@ func page(url: String) -> Dictionary:
 		var decoded := await _decode_async(bytes, PAGE_MAX, false)
 		if decoded.img != null:
 			var img: Image = decoded.img
+			var t0 := Time.get_ticks_usec()
 			entry = {"texture": ImageTexture.create_from_image(img), "aspect": float(img.get_width()) / max(1.0, float(img.get_height())), "used": _tick}
+			Diag.took("page upload", t0)
 	_pending.erase(url)
 	if entry.texture != null:
 		_pages[url] = entry

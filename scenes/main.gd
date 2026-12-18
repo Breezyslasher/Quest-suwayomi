@@ -257,7 +257,17 @@ func _build_desktop_overlay() -> void:
 func _process(_delta: float) -> void:
 	var now := Time.get_ticks_msec()
 	if _frame_ms > 0 and now - _frame_ms > 300:
-		Diag.log("FROZE for %d ms (books on shelves: %d)" % [now - _frame_ms, home.books_root.get_child_count()])
+		# Where the time went: scripts, physics, or (neither) drawing.
+		var marks := Diag.take_marks()
+		Diag.log("FROZE for %d ms (scripts %.0f ms, physics %.0f ms, draw calls %d, books on shelves: %d)%s" % [
+			now - _frame_ms,
+			Performance.get_monitor(Performance.TIME_PROCESS) * 1000.0,
+			Performance.get_monitor(Performance.TIME_PHYSICS_PROCESS) * 1000.0,
+			Performance.get_monitor(Performance.RENDER_TOTAL_DRAW_CALLS_IN_FRAME),
+			home.books_root.get_child_count(),
+			(": " + marks) if not marks.is_empty() else ""])
+	else:
+		Diag.take_marks()
 	_frame_ms = now
 	if now >= _next_stats:
 		_next_stats = now + 10000
