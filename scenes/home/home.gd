@@ -458,15 +458,12 @@ func _reading_corner(chair_model: String, footstool: bool) -> void:
 	var chair := Mats.model(_static, chair_model, chair_at, facing)
 	Seat.add(chair)
 	chair.name = "ReadingChair"
-	Mats.collider(chair, Vector3(0.7, 1.0, 0.7), Vector3(0, 0.5, 0), 1)
 	if footstool:
 		var fwd := Basis(Vector3.UP, facing) * Vector3(0, 0, 1)
 		var stool := Mats.model(_static, "Ottoman_01", chair_at + fwd * 0.85, facing, 0.7)
 		Seat.add(stool)
-		Mats.collider(stool, Vector3(0.88, 0.62, 0.62), Vector3(0, 0.31, 0), 1)
 	var table_at := Vector3(s / 2.0 - 0.5, 0, s / 2.0 - 2.25)
 	var table := Mats.model(_static, "side_table_01", table_at, -PI / 2.0)
-	Mats.collider(table, Vector3(0.55, 0.55, 0.45), Vector3(0, 0.275, 0), 1)
 	Mats.model(_static, "vintage_oil_lamp", table_at + Vector3(0.05, 0.55, -0.1))
 	Mats.model(_static, "potted_plant_04", table_at + Vector3(-0.05, 0.55, 0.13), 0.6)
 	_lamp = OmniLight3D.new()
@@ -482,12 +479,9 @@ func _furnish_penthouse() -> void:
 	var h := s / 2.0
 	var sofa := Mats.model(_static, "sofa_03", Vector3(0, 0, -0.75), 0.0)
 	Seat.add(sofa)
-	Mats.collider(sofa, Vector3(2.7, 0.8, 0.9), Vector3(0, 0.4, 0), 1)
 	var table := Mats.model(_static, "modern_coffee_table_02", Vector3(0, 0, 0.45), 0.0)
-	Mats.collider(table, Vector3(1.2, 0.37, 1.2), Vector3(0, 0.18, 0), 1)
 	var chair := Mats.model(_static, "modern_arm_chair_01", Vector3(1.85, 0, 0.35), -PI / 2.0)
 	Seat.add(chair)
-	Mats.collider(chair, Vector3(0.8, 0.9, 0.9), Vector3(0, 0.45, 0), 1)
 	Mats.model(_static, "modern_ceiling_lamp_01", Vector3(0, WALL_H - 1.17, 0.45), 0.0, 1.0, false)
 	_lamp = OmniLight3D.new()
 	_lamp.position = Vector3(0, WALL_H - 1.1, 0.45)
@@ -550,10 +544,8 @@ func _furnish_treehouse() -> void:
 	var chair := Mats.model(_static, "Rockingchair_01", chair_at, atan2(to_fire.x, to_fire.z))
 	Seat.add(chair)
 	chair.name = "RockingChair"
-	Mats.collider(chair, Vector3(0.7, 0.9, 0.8), Vector3(0, 0.45, 0), 1)
 	var table_at := Vector3(h - 1.6, 0, fc - 0.6)
 	var table := Mats.model(_static, "small_wooden_table_01", table_at, PI / 2.0)
-	Mats.collider(table, Vector3(0.44, 0.53, 0.92), Vector3(0, 0.26, 0), 1)
 	Mats.model(_static, "wooden_lantern_01", table_at + Vector3(0, 0.53, 0.15))
 	_lamp = OmniLight3D.new()
 	_lamp.position = table_at + Vector3(0, 0.95, 0.15)
@@ -834,7 +826,6 @@ func _build_upstairs() -> void:
 	# dresser with a mirror over it, and a cabinet.
 	var bed := Mats.model(_static, "GothicBed_01", Vector3(0.35, u, -h + 1.08))
 	bed.name = "Bed"
-	Mats.collider(bed, Vector3(1.49, 0.6, 2.04), Vector3(0, 0.3, 0), 1)
 	for side: float in [-1.0, 1.0]:
 		Mats.model(_static, "painted_wooden_nightstand", Vector3(0.35 + side * 1.08, u, -h + 0.32))
 	var bedside := Vector3(1.43, u + 0.62, -h + 0.32)
@@ -848,7 +839,6 @@ func _build_upstairs() -> void:
 	_upper_lights.append(bl)
 	Mats.rug(_static, "rust", Vector2(2.4, 1.6), Vector3(0.35, u, -h + 2.25), Color(0.2, 0.15, 0.1))
 	var dresser := Mats.model(_static, "vintage_wooden_drawer_01", Vector3(h - 1.05, u, -0.53), PI)
-	Mats.collider(dresser, Vector3(1.72, 1.09, 0.9), Vector3(0, 0.55, 0), 1)
 	Mats.model(_static, "ornate_mirror_01", Vector3(h - 1.05, u + 1.7, -0.08), PI, 1.0, false)
 	# Den: a wooden sofa under the side window with a little table before it,
 	# the barrel stove in the front corner, and (see _upstairs_spots) a
@@ -856,7 +846,6 @@ func _build_upstairs() -> void:
 	var sofa := Mats.model(_static, "painted_wooden_sofa", Vector3(h - 0.42, u, h / 2.0 + 0.1), -PI / 2.0)
 	Seat.add(sofa)
 	sofa.name = "Sofa"
-	Mats.collider(sofa, Vector3(0.75, 0.8, 2.4), Vector3(0, 0.4, 0), 1)
 	Mats.model(_static, "WoodenTable_02", Vector3(h - 1.25, u, h / 2.0 + 0.1))
 	var stove_at := Vector3(0.55, u, h - 0.55)
 	_fire_spots.append([stove_at + Vector3(0, 0.5, 0), -12.0])
@@ -924,13 +913,10 @@ func _furnish_suburban() -> void:
 	var h := s / 2.0
 	var sofa := Mats.model(_static, "Sofa_01", Vector3(0, 0, -0.7), 0.0)
 	Seat.add(sofa)
-	Mats.collider(sofa, Vector3(1.57, 0.8, 0.66), Vector3(0, 0.4, 0), 1)
 	var table := Mats.model(_static, "CoffeeTable_01", Vector3(0, 0, 0.45), 0.0, 0.8)
-	Mats.collider(table, Vector3(1.2, 0.42, 0.78), Vector3(0, 0.21, 0), 1)
 	# In the front-left corner, its fire facing into the room.
 	var stove := Mats.model(_static, "scandinavian_masonry_heater", Vector3(-h + 0.64, 0, h - 0.72), PI)
 	_fire_spots.append([Vector3(-h + 0.64, 0.6, h - 1.2), -16.0])
-	Mats.collider(stove, Vector3(1.17, 2.36, 1.34), Vector3(0, 1.18, 0), 1)
 	var fire := OmniLight3D.new()
 	fire.position = Vector3(-h + 0.64, 0.6, h - 1.6)
 	fire.light_color = Color(1.0, 0.55, 0.25)

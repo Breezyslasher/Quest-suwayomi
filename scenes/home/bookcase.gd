@@ -129,8 +129,9 @@ func _ready() -> void:
 		top += th
 	s.build(self, "Case")
 	Mats.contact_shadow(self, Vector2(w + 0.04, DEPTH + 0.04), Vector3(0, 0, 0.01))
-	# The case is solid to the player and to teleport arcs.
-	Mats.collider(self, Vector3(w, height, DEPTH), Vector3(0, height / 2.0, 0), 1)
+	# Every board is solid: to the player, teleport arcs, and a book put down
+	# on a shelf.
+	s.collide(self)
 	_build_sign(w, height)
 
 

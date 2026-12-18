@@ -61,6 +61,7 @@ func _ready() -> void:
 	_test_open_spine()
 	await _test_fold()
 	await _test_two_hand_open(player)
+	await _test_collision()
 	await _test_physics()
 	await _test_neighbours()
 	await _test_reshelve()
@@ -184,6 +185,75 @@ func _test_fold() -> void:
 	book.close()
 	await get_tree().create_timer(Book.FOLD_TIME + 0.15).timeout
 	book.queue_free()
+
+
+## Things are solid in their own shape: a book lands on a table top and on
+## a bookcase's shelf (not on a block round it), and the desktop walker
+## stops at a wall and slides along it.
+func _test_collision() -> void:
+	var world := Node3D.new()
+	add_child(world)
+	world.position = Vector3(40, 0, 40)
+	Mats.collider(world, Vector3(10, 0.2, 10), Vector3(0, -0.1, 0), 1)
+	var table := Mats.model(world, "side_table_01", Vector3.ZERO)
+	var top := Mats.bounds(table).end.y
+	var bc := Bookcase.new()
+	bc.columns = 1
+	bc.position = Vector3(2, 0, 0)
+	world.add_child(bc)
+	var hand := Node3D.new()
+	world.add_child(hand)
+	await get_tree().physics_frame
+	var drops := [
+		[Vector3(0, top + 0.3, 0), top, "on the table top"],
+		[Vector3(2, Bookcase.FIRST_BOARD + Bookcase.ROW_H * 2.0 + 0.2, 0.02), Bookcase.FIRST_BOARD + Bookcase.ROW_H * 2.0, "on the bookcase's shelf"],
+	]
+	for d: Array in drops:
+		var book := Book.new()
+		book.setup({"id": 900 + drops.find(d), "title": "Drop", "thumbnail": "", "chapter_count": 10}, Transform3D(Basis.IDENTITY, Vector3(0, -50, 0)))
+		world.add_child(book)
+		hand.global_position = world.to_global(d[0])
+		book.grab(hand, null)
+		for i in 20:
+			await get_tree().process_frame
+		book.drop()
+		for i in 150:
+			await get_tree().physics_frame
+		await get_tree().process_frame
+		# However it came to rest, its lowest corner.
+		var low := INF
+		for cx: float in [-1.0, 1.0]:
+			for cy: float in [-1.0, 1.0]:
+				for cz: float in [-1.0, 1.0]:
+					var c := book.global_transform * (Vector3(Book.WIDTH * cx, Book.HEIGHT * cy, book.thickness * cz) / 2.0)
+					low = minf(low, world.to_local(c).y)
+		var want: float = d[1]
+		check(absf(low - want) < 0.05, "a dropped book lands %s (its underside at %.3f, want %.3f)" % [d[2], low, want])
+		book.queue_free()
+	# Inside a shelf is open: there's room for books between the boards.
+	var q := PhysicsPointQueryParameters3D.new()
+	q.collision_mask = 1
+	q.position = world.to_global(Vector3(2, Bookcase.FIRST_BOARD + Bookcase.ROW_H * 0.5, 0))
+	check(world.get_world_3d().direct_space_state.intersect_point(q).is_empty(), "a bookcase is open between its shelves")
+	# The desktop walker meets a wall.
+	Mats.collider(world, Vector3(0.2, 3, 6), Vector3(-3, 1.5, 0), 1)
+	var p := Player.new()
+	add_child(p)
+	p.place_at(Transform3D(Basis(Vector3.UP, PI / 2.0), world.to_global(Vector3(-1.5, 0, 0))))  # facing -x, at the wall
+	for i in 120:
+		p.desktop_step(Vector3(0, 0, -1), 1.0 / 60.0)
+		await get_tree().physics_frame
+	var feet := world.to_local(p.head.global_position)
+	check(feet.x > -2.9 + Player.BODY_RADIUS - 0.05 and feet.x < -2.5, "walking into a wall stops you at it (x %.2f)" % feet.x)
+	var z0 := feet.z
+	p._yaw = PI / 2.0 + 0.6
+	for i in 30:
+		p.desktop_step(Vector3(0, 0, -1), 1.0 / 60.0)
+		await get_tree().physics_frame
+	feet = world.to_local(p.head.global_position)
+	check(absf(feet.z - z0) > 0.3 and feet.x > -2.9 + Player.BODY_RADIUS - 0.05, "and you slide along it (moved %.2f m)" % absf(feet.z - z0))
+	p.queue_free()
+	world.queue_free()
 
 
 ## A hand whose buttons the test presses.

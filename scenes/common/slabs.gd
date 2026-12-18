@@ -11,6 +11,7 @@ extends RefCounted
 
 var _tools := {}  # Material -> SurfaceTool
 var _order: Array[Material] = []
+var _boxes: Array = []  # [size, pos, basis] of every box, for collide()
 
 
 ## A box of `size`, centred at `pos` (rotated by `basis`), in `material`.
@@ -23,6 +24,7 @@ func add(material: Material, size: Vector3, pos: Vector3, basis: Basis = Basis.I
 		_tools[material] = st
 		_order.append(material)
 	var st: SurfaceTool = _tools[material]
+	_boxes.append([size, pos, basis])
 	var h := size / 2.0
 	# Each face: normal axis, and its two in-plane axes.
 	for axis in 3:
@@ -80,3 +82,24 @@ func build(parent: Node3D, name: String = "Slabs") -> Array[MeshInstance3D]:
 		parent.add_child(mi)
 		out.append(mi)
 	return out
+
+
+## Make every box solid (one body, a box shape each) under `parent`, so
+## things land on each shelf and board rather than on a block round it.
+func collide(parent: Node3D, layer: int = 1, name: String = "Solid") -> StaticBody3D:
+	var body := StaticBody3D.new()
+	body.name = name
+	body.collision_layer = layer
+	body.collision_mask = 0
+	for b: Array in _boxes:
+		var size: Vector3 = b[0]
+		if size.x < 0.004 or size.y < 0.004 or size.z < 0.004:
+			continue  # trims and inlays: nothing to bump into
+		var shape := CollisionShape3D.new()
+		var box := BoxShape3D.new()
+		box.size = size
+		shape.shape = box
+		shape.transform = Transform3D(b[2], b[1])
+		body.add_child(shape)
+	parent.add_child(body)
+	return body

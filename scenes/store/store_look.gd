@@ -185,6 +185,7 @@ static func decorate(room: Node3D, look: Dictionary, w: float, d: float, wall_h:
 			table.add(look.accent, Vector3(0.6, 0.04, 0.6), Vector3(w / 2.0 - 0.9, 1.02, 2.2))
 			table.add(look.trim, Vector3(0.4, 0.03, 0.4), Vector3(w / 2.0 - 0.9, 0.015, 2.2))
 			table.build(room, "HighTable")
+			table.collide(room)
 			Mats.contact_shadow(room, Vector2(0.5, 0.5), Vector3(w / 2.0 - 0.9, 0, 2.2), true, 0.4)
 			for a: float in [0.0, 2.1, 4.2]:
 				Seat.add(Mats.model(room, "bar_chair_round_01", Vector3(w / 2.0 - 0.9, 0, 2.2) + Vector3(sin(a), 0, cos(a)) * 0.55, a + PI))
@@ -203,8 +204,8 @@ static func decorate(room: Node3D, look: Dictionary, w: float, d: float, wall_h:
 			for sx: float in [-1.0, 1.0]:
 				low.add(look.trim, Vector3(0.06, 0.34, 0.5), Vector3(w / 2.0 - 0.7 + sx * 0.38, 0.17, 2.1))
 			low.build(room, "LowTable")
+			low.collide(room)
 			Mats.contact_shadow(room, Vector2(0.9, 0.6), Vector3(w / 2.0 - 0.7, 0, 2.1), false, 0.4)
-			Mats.collider(room, Vector3(0.9, 0.4, 0.6), Vector3(w / 2.0 - 0.7, 0.2, 2.1), 1)
 			for z: float in [1.35, 2.85]:
 				Seat.add(Mats.model(room, "chinese_stool", Vector3(w / 2.0 - 0.7, 0, z), 0.0, 0.8))
 			Mats.model(room, "wooden_lantern_01", Vector3(w / 2.0 - 0.6, 0.385, 2.1))
@@ -236,20 +237,15 @@ static func decorate(room: Node3D, look: Dictionary, w: float, d: float, wall_h:
 			lamp.omni_range = 3.0
 			room.add_child(lamp)
 			var clock := Mats.model(room, "vintage_grandfather_clock_01", Vector3(w / 2.0 - 0.42, 0, -d / 2.0 + 0.3), -0.4)
-			Mats.collider(clock, Vector3(0.62, 2.2, 0.42), Vector3(0, 1.1, 0), 1)
 			Mats.model(room, "potted_plant_02", Vector3(-2.0, 0, d / 2.0 - 0.5), -2.0)
 		_:
 			# The reading nook by the door, a clock and a plant.
 			var sofa := Mats.model(room, "sofa_02", Vector3(w / 2.0 - 0.48, 0, 2.75), -PI / 2.0)
 			Seat.add(sofa)
-			Mats.collider(sofa, Vector3(1.8, 0.7, 0.8), Vector3(0, 0.35, 0), 1)
 			var side_table := Mats.model(room, "round_wooden_table_02", Vector3(w / 2.0 - 0.5, 0, 1.45), 0.0, 0.75)
-			Mats.collider(side_table, Vector3(0.8, 0.75, 0.8), Vector3(0, 0.37, 0), 1)
 			Mats.model(room, "potted_plant_04", Vector3(w / 2.0 - 0.5, 0.56, 1.45), 0.4)
 			var clock := Mats.model(room, "vintage_grandfather_clock_01", Vector3(w / 2.0 - 0.42, 0, -d / 2.0 + 0.3), -0.4)
-			Mats.collider(clock, Vector3(0.62, 2.2, 0.42), Vector3(0, 1.1, 0), 1)
 			var plant := Mats.model(room, "potted_plant_02", Vector3(-2.0, 0, d / 2.0 - 0.5), -2.0)
-			Mats.collider(plant, Vector3(0.6, 0.8, 0.6), Vector3(0, 0.4, 0), 1)
 
 
 ## A picture in a frame of `frame` material, on a wall.

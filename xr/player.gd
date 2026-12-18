@@ -379,10 +379,38 @@ func desktop_step(dir: Vector3, delta: float) -> void:
 		if feet.y > base + 0.001 and feet.y < top_y - 0.01:
 			return  # hanging on the rungs: no walking off sideways
 	if dir != Vector3.ZERO:
-		feet += b * dir.normalized() * 2.0 * delta
+		feet = _walk(feet, b * dir.normalized() * 2.0 * delta)
 	if gravity and on_ladder == null:
 		feet = _settle(feet, delta)
 	_desktop_cam.global_position = feet + Vector3(0, EYE, 0)
+
+
+## Walk, unless something solid is in the way: then slide along it (a wall
+## met at an angle lets you on along it). Low things you can step onto, so
+## the body starts a step's height off the floor.
+func _walk(feet: Vector3, move: Vector3) -> Vector3:
+	if not gravity or not _blocked(feet + move) or _blocked(feet):
+		return feet + move  # (already stuck in something: let you walk out)
+	for m: Vector3 in [Vector3(move.x, 0, 0), Vector3(0, 0, move.z)]:
+		if m.length() > 0.0001 and not _blocked(feet + m):
+			return feet + m
+	return feet
+
+
+const BODY_RADIUS := 0.2
+const STEP := 0.3
+
+
+## Would a body standing with its feet here overlap something solid?
+func _blocked(feet: Vector3) -> bool:
+	var shape := CapsuleShape3D.new()
+	shape.radius = BODY_RADIUS
+	shape.height = EYE + 0.1 - STEP
+	var q := PhysicsShapeQueryParameters3D.new()
+	q.shape = shape
+	q.collision_mask = 1
+	q.transform = Transform3D(Basis.IDENTITY, feet + Vector3(0, STEP + shape.height / 2.0, 0))
+	return not get_world_3d().direct_space_state.intersect_shape(q, 1).is_empty()
 
 
 ## Stand on the floor below (stepping up small rises), falling if it's lower.

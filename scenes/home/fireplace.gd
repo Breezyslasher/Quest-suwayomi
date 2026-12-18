@@ -37,7 +37,7 @@ func _ready() -> void:
 	s.add(wood, Vector3(width + 0.24, 0.09, depth + 0.14), Vector3(0, mantel_y + 0.045, (depth + 0.14) / 2.0))
 	s.add(stone, Vector3(width - 0.3, height - mantel_y - 0.09, depth - 0.12), Vector3(0, (mantel_y + 0.09 + height) / 2.0, (depth - 0.12) / 2.0))
 	s.build(self, "Fireplace")
-	Mats.collider(self, Vector3(width, mantel_y, depth + 0.3), Vector3(0, mantel_y / 2.0, (depth + 0.3) / 2.0), 1)
+	s.collide(self)
 	# Logs on the fire.
 	var bark := Mats.pbr("bark_willow_02", 0.5, Color(0.55, 0.45, 0.38)).duplicate() as StandardMaterial3D
 	bark.uv1_scale = Vector3(2, 1, 1)

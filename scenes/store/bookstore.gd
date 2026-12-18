@@ -556,10 +556,9 @@ func _build_wall() -> void:
 	for ly in LEDGES:
 		unit.add(wood, Vector3(width, 0.025, 0.1), Vector3(0, ly - 0.0125, z + 0.05))
 		unit.add(wood, Vector3(width, 0.03, 0.01), Vector3(0, ly + 0.003, z + 0.105))
-		Mats.collider(_room, Vector3(width, 0.025, 0.1), Vector3(0, ly - 0.0125, z + 0.05), 1)
 	unit.build(_room, "Bestsellers")
+	unit.collide(_room)
 	Mats.contact_shadow(_room, Vector2(width + 0.16, 0.32), Vector3(0, 0, z + 0.16))
-	Mats.collider(_room, Vector3(width, 0.6, 0.3), Vector3(0, 0.3, z + 0.15), 1)
 	# The title on a board standing on the cornice, clear of the books.
 	_title_board(_room, "BESTSELLERS", Vector3(0, top, z + 0.26), 1.4)
 	var slots: Array = []
@@ -595,8 +594,8 @@ func _build_table() -> void:
 			t.add(wood, Vector3(0.07, TABLE_TOP - 0.045, 0.07), Vector3(sx * (size.x / 2.0 - 0.05), (TABLE_TOP - 0.045) / 2.0, sz * (size.y / 2.0 - 0.05)))
 	t.add(wood, Vector3(size.x - 0.08, 0.025, size.y - 0.08), Vector3(0, 0.2, 0))
 	t.build(table, "Table")
+	t.collide(table)
 	Mats.contact_shadow(table, size * 0.8, Vector3.ZERO, false, 0.4)
-	Mats.collider(table, Vector3(size.x + 0.06, 0.05, size.y + 0.06), Vector3(0, TABLE_TOP - 0.025, 0), 1)
 	# Some stock stacked on the low shelf.
 	var stock := Slabs.new()
 	if _stock_mat == null:
@@ -662,10 +661,9 @@ func _build_search() -> void:
 	for ly: float in SEARCH_LEDGES:
 		unit.add(wood, Vector3(width, 0.025, 0.1), Vector3(0, ly - 0.0125, 0.05))
 		unit.add(wood, Vector3(width, 0.03, 0.01), Vector3(0, ly + 0.003, 0.105))
-		Mats.collider(wall, Vector3(width, 0.025, 0.1), Vector3(0, ly - 0.0125, 0.05), 1)
 	unit.build(wall, "Unit")
+	unit.collide(wall)
 	Mats.contact_shadow(wall, Vector2(width + 0.16, 0.32), Vector3(0, 0, 0.16))
-	Mats.collider(wall, Vector3(width, base_h + 0.03, 0.3), Vector3(0, (base_h + 0.03) / 2.0, 0.15), 1)
 	_title_board(wall, "SEARCH RESULTS", Vector3(0, top, 0.26), 1.3)
 	var slots: Array = []
 	var lean := Basis(Vector3.RIGHT, -LEAN)
@@ -697,8 +695,8 @@ func _build_search() -> void:
 	post.add(wood, Vector3(0.4, 0.04, 0.3), Vector3(0, 0.02, 0))
 	post.add(wood, Vector3(0.12, 0.9, 0.12), Vector3(0, 0.47, 0))
 	post.build(stand, "Post")
+	post.collide(stand)
 	Mats.contact_shadow(stand, Vector2(0.4, 0.3), Vector3.ZERO, false, 0.4)
-	Mats.collider(stand, Vector3(0.4, 0.95, 0.3), Vector3(0, 0.47, 0), 1)
 	var panel := Node3D.new()
 	panel.position = Vector3(0, 1.02, 0.02)
 	panel.rotation.x = -0.75
@@ -750,8 +748,8 @@ func _build_counter() -> void:
 	c.add(wood, Vector3(0.74, 0.03, 2.02), Vector3(0, COUNTER_TOP - 0.06, 0))
 	c.add(green, Vector3(0.6, 0.004, 1.9), Vector3(-0.02, COUNTER_TOP + 0.024, 0))
 	c.build(_counter, "Counter")
+	c.collide(_counter)
 	Mats.contact_shadow(_counter, Vector2(0.84, 2.1), Vector3(-0.04, 0, 0))
-	Mats.collider(_counter, Vector3(0.84, COUNTER_TOP + 0.03, 2.1), Vector3(-0.04, (COUNTER_TOP + 0.03) / 2.0, 0), 1)
 	# Mat where a book goes to be bought.
 	Mats.box(_counter, Vector3(0.4, 0.004, 0.5), Vector3(0.0, COUNTER_TOP + 0.028, 0.35), Mats.glow(Color(0.95, 0.7, 0.3), 0.5))
 	# An old cash register, its keys towards you.

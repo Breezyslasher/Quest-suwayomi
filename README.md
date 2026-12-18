@@ -66,6 +66,8 @@ like any PC VR app.
 
 Books open and close like real ones: the covers fold out round the spine and fold shut again, and each half of the open book is a stack of pages half the book's thickness, so long series feel thick in your hands. Pulling a book open with both hands follows your hands; let go past halfway and it opens the rest of the way, before that and it falls shut.
 
+Everything in the rooms and stores is solid in its own shape: a dropped book lands on a seat cushion, a table top or a bookcase shelf, and falls between chair legs, and you can't walk through furniture or walls (on the desktop too, where you slide along a wall you walk into). Leafy plants, too detailed to be worth it, are solid as a box.
+
 Reading position is saved to Suwayomi as you go, and books open where you left off.
 
 ## Development

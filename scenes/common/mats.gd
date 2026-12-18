@@ -214,10 +214,68 @@ static func model(parent: Node3D, name: String, pos: Vector3, yaw: float = 0.0, 
 	parent.add_child(n)
 	_fix_glass(n)
 	if grounded:
+		solid(n)
+	if grounded:
 		var b := bounds(n)
 		var fp := Vector2(b.size.x, b.size.z)
 		contact_shadow(parent, fp * 0.95, Vector3(b.get_center().x, pos.y, b.get_center().z), absf(fp.x - fp.y) < 0.1 * maxf(fp.x, fp.y))
 	return n
+
+
+## Shapes made from meshes, shared by every copy of a model.
+static var _shapes := {}
+## Above this many triangles a mesh collides as its bounding box (leafy
+## plants): their detail isn't worth the physics, and wrapping it in a hull
+## would stall the headset while the room builds.
+const EXACT_TRIS := 20000
+
+
+## Make a model solid in its own shape: books land on seats, shelves and
+## table tops and fall between chair legs, and you can't walk through it.
+static func solid(root: Node3D, layer: int = 1) -> void:
+	var meshes: Array[MeshInstance3D] = []
+	var tris := 0
+	for node in root.find_children("*", "MeshInstance3D", true, false):
+		var mi := node as MeshInstance3D
+		if mi.mesh == null:
+			continue
+		meshes.append(mi)
+		tris += _tri_count(mi.mesh)
+	var exact := tris <= EXACT_TRIS
+	for mi in meshes:
+		var key := [mi.mesh, exact]
+		if not _shapes.has(key):
+			if exact:
+				_shapes[key] = mi.mesh.create_trimesh_shape()
+			else:
+				var box := BoxShape3D.new()
+				var aabb := mi.mesh.get_aabb()
+				box.size = aabb.size
+				_shapes[key] = [box, aabb.get_center()]
+		var body := StaticBody3D.new()
+		body.name = "Solid"
+		body.collision_layer = layer
+		body.collision_mask = 0
+		var shape := CollisionShape3D.new()
+		var made: Variant = _shapes[key]
+		if made is Array:
+			shape.shape = made[0]
+			shape.position = made[1]
+		else:
+			shape.shape = made
+		body.add_child(shape)
+		mi.add_child(body)
+
+
+static func _tri_count(mesh: Mesh) -> int:
+	var am := mesh as ArrayMesh
+	if am == null:
+		return EXACT_TRIS + 1  # not an ArrayMesh: don't pay to look
+	var tris := 0
+	for i in am.get_surface_count():
+		var n := am.surface_get_array_index_len(i)
+		tris += (n if n > 0 else am.surface_get_array_len(i)) / 3
+	return tris
 
 
 ## Glass comes as a texture whose see-through part (alpha) the JPEG can't
