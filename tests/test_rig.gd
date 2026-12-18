@@ -109,10 +109,12 @@ func _test_open_spine() -> void:
 	for deg: float in [OpenBook.OPEN_TILT_DEG, 45.0, 90.0]:
 		ob.set_halves(deg_to_rad(deg))
 		ob._shape_spine()
-		var verts: PackedVector3Array = ob._spine.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+		var verts := PackedVector3Array()
+		for si: int in [0, 2, 3]:  # the spine and the covers' strips onto it
+			verts.append_array(ob._spine.mesh.surface_get_arrays(si)[Mesh.ARRAY_VERTEX])
 		var ends := [
-			ob.on_half("left", Vector3(-t / 2.0, 0.095, ob.cover_z)),
-			ob.on_half("right", Vector3(t / 2.0, 0.095, ob.cover_z)),
+			ob.on_half("left", Vector3(-t / 2.0, 0.095, ob.cover_z - 0.0002)),
+			ob.on_half("right", Vector3(t / 2.0, 0.095, ob.cover_z - 0.0002)),
 		]
 		for e: Vector3 in ends:
 			var near := INF
@@ -129,7 +131,18 @@ func _test_open_spine() -> void:
 	check(absf(lc.distance_to(rc) - t) < 0.0005, "and the covers are the book's thickness apart (%.4f)" % lc.distance_to(rc))
 	var mid: Vector3 = ob._spine_face.position
 	check(absf(mid.z - OpenBook.HINGE_Z) < 0.002, "the spine's middle lies across the back (z %.4f)" % mid.z)
-	check(ob._spine.mesh.get_surface_count() == 2, "spine has page edges top and bottom")
+	check(ob._spine.mesh.get_surface_count() == 4, "spine has page edges top and bottom, and cover strips")
+	# Shut, the spine is flat across the back from corner to corner, as wide
+	# as the book, like the closed book's.
+	var band: PackedVector3Array = ob._spine.mesh.surface_get_arrays(0)[Mesh.ARRAY_VERTEX]
+	var lo := INF
+	var hi := -INF
+	var depth := 0.0
+	for v: Vector3 in band:
+		lo = minf(lo, v.x)
+		hi = maxf(hi, v.x)
+		depth = maxf(depth, absf(v.z - (OpenBook.HINGE_Z - 0.0002)))
+	check(absf(hi - lo - t) < 0.001 and depth < 0.0005, "shut, the spine is flat and the book's full thickness (%.4f wide, %.4f deep)" % [hi - lo, depth])
 	ob.queue_free()
 
 

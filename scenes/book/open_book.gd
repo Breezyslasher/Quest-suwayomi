@@ -15,7 +15,6 @@ const OPEN_TILT_DEG := 4.0
 const LAST := -1
 ## The page you read lies on this plane; the halves hinge on it.
 const HINGE_Z := 0.0045
-const SPINE_STEPS := 24
 const PAGE_BLOCK_SHADER := preload("res://shaders/page_block.gdshader")
 static var PAGE_EDGE_MAT: StandardMaterial3D = _make_edge_mat()
 
@@ -58,6 +57,8 @@ var _spine_w := 0.025
 var _spine_angles := Vector2.ZERO
 var _spine_mat: Material
 var _edge_mat: StandardMaterial3D
+var _front_mat: Material
+var _back_mat: Material
 
 
 static func _make_edge_mat() -> StandardMaterial3D:
@@ -95,7 +96,8 @@ func build(width: float, height: float, color: Color, thickness: float = 0.025) 
 		var board_w := page_w - inner
 		Mats.box(leaf, Vector3(board_w, page_h, 0.003), Vector3(sign * (inner + board_w / 2.0), 0, cover_z + 0.0015), board)
 		var block_d := HINGE_Z - 0.0003 - (cover_z + 0.0003)
-		Mats.box(leaf, Vector3(page_w - 0.003, page_h - 0.006, block_d), Vector3(sign * (page_w - 0.003) / 2.0, 0, cover_z + 0.0003 + block_d / 2.0), edges)
+		var block_w := page_w - 0.003 - 0.0008  # just off the gutter
+		Mats.box(leaf, Vector3(block_w, page_h - 0.006, block_d), Vector3(sign * (0.0008 + block_w / 2.0), 0, cover_z + 0.0003 + block_d / 2.0), edges)
 		var mat := _page_material()
 		var page := _quad(leaf, Vector2(page_w * 0.96, page_h * 0.96), Vector3(sign * page_w / 2.0, 0, HINGE_Z), mat)
 		_halves[side] = {"root": root, "leaf": leaf, "page": page, "mat": mat}
@@ -142,6 +144,8 @@ func dress(front: Material, back: Material, spine: Material, title: Label3D, vol
 	_spine.name = "Spine"
 	add_child(_spine)
 	_spine_mat = spine
+	_front_mat = front
+	_back_mat = back
 	_edge_mat = PAGE_EDGE_MAT
 	_spine_face = Node3D.new()
 	_spine_face.name = "SpineFace"
@@ -195,86 +199,101 @@ func on_half(side: String, p: Vector3) -> Vector3:
 	return root.transform * ((_halves[side].leaf as Node3D).transform * p)
 
 
-## Rebuild the spine to follow the halves. It runs from the back cover's
-## inner edge to the front cover's, leaving each along its cover: laid flat
-## between the covers when the book is open, a rounded back when it's shut.
+## Rebuild the spine to follow the halves. Like a real book's it is joined
+## to each cover: from where it leaves the cover it runs on along the cover
+## to the gutter corner, then straight across behind the pages to the other.
+## Open, the two corners meet and the spine lies flat between the covers;
+## shut, the covers reach the corners and the spine is a flat back exactly
+## the closed book's width. It always passes outside the pages.
 func _shape_spine() -> void:
 	var al := _halves.left.root.rotation.y as float
 	var ar := _halves.right.root.rotation.y as float
 	_spine_angles = Vector2(al, ar)
 	var inner := _spine_w / 2.0
-	var p0 := on_half("left", Vector3(-inner, 0, cover_z))
-	var p3 := on_half("right", Vector3(inner, 0, cover_z))
-	var d0 := (_halves.left.root as Node3D).basis * Vector3.RIGHT
-	var d3 := (_halves.right.root as Node3D).basis * Vector3.LEFT
-	# How far shut, 0 lying open to 1 closed. The spine's ends lean in further
-	# as it closes so its middle lies flat across the back; open, they stop
-	# short of each other so the curve doesn't loop.
+	# How far shut, 0 lying open to 1 closed.
 	var tilt := deg_to_rad(OPEN_TILT_DEG)
 	var shut := clampf(((al - ar) / 2.0 - tilt) / (PI / 2.0 - tilt), 0.0, 1.0)
-	var k := _spine_w * lerpf(0.4, 2.0 / 3.0, shut)
-	var p1 := p0 + d0 * k
-	var p2 := p3 + d3 * k
-	# Lying open the covers make a shallow V; bow the spine out so its middle
-	# passes behind the pages' back corners at the gutter instead of cutting
-	# across inside them.
-	var corner := minf(on_half("left", Vector3(0, 0, cover_z)).z, on_half("right", Vector3(0, 0, cover_z)).z)
-	var mid_z := (p0.z + 3.0 * p1.z + 3.0 * p2.z + p3.z) / 8.0
-	var bow := maxf(0.0, (mid_z - (corner - 0.0006)) / 0.75)
-	p1.z -= bow
-	p2.z -= bow
-	var pts: Array[Vector3] = []
-	var us: Array[float] = []
-	for i in SPINE_STEPS + 1:
-		var t := float(i) / SPINE_STEPS
-		var q := p0.bezier_interpolate(p1, p2, p3, t)
-		pts.append(q)
-		# Seen from behind, the back cover's side is on the viewer's right.
-		us.append(1.0 - t)
+	# Where the spine leaves each cover: at the covers' edges when open; as it
+	# shuts the covers reach on to the corners (the strip between is cover).
+	var attach := inner * (1.0 - shut)
+	var z := cover_z - 0.0002
+	var p0 := on_half("left", Vector3(-attach, 0, z))
+	var c0 := on_half("left", Vector3(0, 0, z))
+	var c1 := on_half("right", Vector3(0, 0, z))
+	var p3 := on_half("right", Vector3(attach, 0, z))
+	var path: Array[Vector3] = [p0]
+	for q: Vector3 in [c0, c1, p3]:
+		if q.distance_to(path[path.size() - 1]) > 0.00001:
+			path.append(q)
+	var total := 0.0
+	for i in path.size() - 1:
+		total += path[i].distance_to(path[i + 1])
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var top := page_h / 2.0
-	for i in SPINE_STEPS:
-		var a := pts[i]
-		var b := pts[i + 1]
-		var n0 := _spine_normal(pts, i)
-		var n1 := _spine_normal(pts, i + 1)
+	var run := 0.0
+	for i in path.size() - 1:
+		var a := path[i]
+		var b := path[i + 1]
+		var n := Vector3.UP.cross(b - a).normalized()
+		# Seen from behind, the back cover's side is on the viewer's right.
+		var u0 := 1.0 - run / maxf(total, 0.00001)
+		run += a.distance_to(b)
+		var u1 := 1.0 - run / maxf(total, 0.00001)
 		var quad := [
-			[a + Vector3(0, top, 0), n0, Vector2(us[i], 0)],
-			[a - Vector3(0, top, 0), n0, Vector2(us[i], 1)],
-			[b - Vector3(0, top, 0), n1, Vector2(us[i + 1], 1)],
-			[b + Vector3(0, top, 0), n1, Vector2(us[i + 1], 0)],
+			[a + Vector3(0, top, 0), Vector2(u0, 0)],
+			[a - Vector3(0, top, 0), Vector2(u0, 1)],
+			[b - Vector3(0, top, 0), Vector2(u1, 1)],
+			[b + Vector3(0, top, 0), Vector2(u1, 0)],
 		]
 		for j: int in [0, 1, 2, 0, 2, 3]:
-			st.set_normal(quad[j][1])
-			st.set_uv(quad[j][2])
+			st.set_normal(n)
+			st.set_uv(quad[j][1])
 			st.add_vertex(quad[j][0])
 	var mesh := st.commit()
-	# Page edges fill the curve at the top and bottom, a little inside the
-	# covers, so a closing book isn't a hollow shell from above.
+	# Page edges fill it at the top and bottom, a little inside the covers.
 	var cap := SurfaceTool.new()
 	cap.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var mid := (p0 + p3) / 2.0
 	for y: float in [top - 0.003, -top + 0.003]:
 		var up := Vector3(0, signf(y), 0)
-		for i in SPINE_STEPS:
-			for p: Vector3 in [mid, pts[i], pts[i + 1]]:
+		for i in path.size() - 1:
+			for q: Vector3 in [mid, path[i], path[i + 1]]:
 				cap.set_normal(up)
-				cap.add_vertex(p + Vector3(0, y, 0))
+				cap.add_vertex(q + Vector3(0, y, 0))
+	if path.size() < 2:
+		for q: Vector3 in [mid, mid, mid]:
+			cap.set_normal(Vector3.UP)
+			cap.add_vertex(q)
 	cap.commit(mesh)
+	# The covers' strips from their edge on to where the spine leaves them,
+	# showing the same part of the cover picture the closed book has there.
+	for side: String in ["left", "right"]:
+		var sg := -1.0 if side == "left" else 1.0
+		var strip := SurfaceTool.new()
+		strip.begin(Mesh.PRIMITIVE_TRIANGLES)
+		var sn := (_halves[side].root as Node3D).basis * Vector3(0, 0, -1)
+		var corners := []
+		for x: float in [sg * inner, sg * attach]:
+			# Front: u runs 1 at the spine to 0 at the fore edge; back: 0 to 1.
+			var u := (1.0 - absf(x) / page_w) if side == "right" else absf(x) / page_w
+			for y: float in [top, -top]:
+				corners.append([on_half(side, Vector3(x, y, z)), Vector2(u, 0.0 if y > 0 else 1.0)])
+		var order := [0, 2, 3, 0, 3, 1] if side == "right" else [0, 3, 2, 0, 1, 3]
+		for j: int in order:
+			strip.set_normal(sn)
+			strip.set_uv(corners[j][1])
+			strip.add_vertex(corners[j][0])
+		strip.commit(mesh)
 	_spine.mesh = mesh
 	_spine.set_surface_override_material(0, _spine_mat)
 	_spine.set_surface_override_material(1, _edge_mat)
-	# The title rides on the middle of the spine.
-	var m := p0.bezier_interpolate(p1, p2, p3, 0.5)
-	var n := Vector3.UP.cross(p0.bezier_derivative(p1, p2, p3, 0.5)).normalized()
-	_spine_face.position = m + n * 0.0004
-	_spine_face.basis = Basis.looking_at(-n, Vector3.UP)  # labels face +z
-
-
-static func _spine_normal(pts: Array[Vector3], i: int) -> Vector3:
-	var t := pts[mini(i + 1, pts.size() - 1)] - pts[maxi(i - 1, 0)]
-	return Vector3.UP.cross(t).normalized()
+	_spine.set_surface_override_material(2, _back_mat)
+	_spine.set_surface_override_material(3, _front_mat)
+	# The title rides on the middle of the spine, between the corners.
+	var face_n := Vector3.UP.cross(p3 - p0).normalized()
+	_spine_face.position = (c0 + c1) / 2.0 + face_n * 0.0004
+	_spine_face.basis = Basis.looking_at(-face_n, Vector3.UP)  # labels face +z
 
 
 func _page_material() -> StandardMaterial3D:

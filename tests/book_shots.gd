@@ -55,6 +55,20 @@ func _ready() -> void:
 	await _shot("closed")
 	cam.global_position = at + Vector3(0.12, 0.08, 0.3)
 	cam.look_at(at)
+	# The spine, closed and as the reader folded shut, from the same spot.
+	var spine_cam := book.global_transform * Vector3(0.3, 0.02, 0.0)
+	cam.global_position = spine_cam
+	cam.look_at(book.global_position)
+	await _frames(3)
+	await _shot("spine_closed")
+	for f: float in [0.0, 0.15]:
+		book.pry(f, true)
+		await _frames(3)
+		await _shot("spine_folded_%d" % int(f * 100))
+	book.cancel_pry()
+	await _wait(Book.FOLD_TIME + 0.2)
+	cam.global_position = at + Vector3(0.12, 0.08, 0.3)
+	cam.look_at(at)
 	for f: float in [0.3, 0.6]:
 		book.pry(f, true)
 		await _frames(3)
