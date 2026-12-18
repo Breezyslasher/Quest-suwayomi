@@ -116,7 +116,7 @@ func _update_hand(h: HandInput, delta: float) -> void:
 		if h.pressed("grip") and in_other != null and not in_other.is_open and not h.desktop and (near == in_other or target == in_other):
 			_start_pry(h, st, other, in_other)
 		elif h.pressed("grip") and near != null:
-			_take(h, near)
+			_take(h, near, true)
 		elif h.pressed("grip") and target is Book:
 			_take(h, target as Book)
 		elif h.pressed("trigger"):
@@ -218,7 +218,7 @@ func _floating_open() -> Book:
 	return null
 
 
-func _take(h: HandInput, book: Book) -> void:
+func _take(h: HandInput, book: Book, touched: bool = false) -> void:
 	# Taking an open floating book back keeps it open; taking a different
 	# book from the shelf puts the floating one away.
 	if open_book != null and is_instance_valid(open_book) and open_book != book and open_book.state == Book.State.FLOATING:
@@ -227,7 +227,7 @@ func _take(h: HandInput, book: Book) -> void:
 	for side in _state:
 		if _state[side].held == book:
 			_state[side].held = null
-	book.grab(h.hold, player.head, _takes_spine(h, book))
+	book.grab(h.hold, player.head, _takes_spine(h, book), touched and not h.desktop)
 	_state[h.side].held = book
 	# A heavier book gives a stronger bump as you take it.
 	h.pulse(clampf(0.2 + book.mass() * 0.6, 0.2, 0.75), 0.05)
@@ -251,7 +251,17 @@ func _open(book: Book) -> void:
 func _let_go(h: HandInput, book: Book) -> void:
 	_state[h.side].held = null
 	player.set_stick_locomotion(h.side, true)
-	book.cancel_pry()  # the other hand was pulling it open
+	# The other hand has hold of its cover: hand it over.
+	for side: String in _state:
+		if _state[side].get("pry") == book:
+			_state[side].pry = null
+			book.cancel_pry()
+			for o: HandInput in hands:
+				if o.side == side:
+					_take(o, book, true)
+			h.pulse(0.15, 0.03)
+			return
+	book.cancel_pry()
 	if book.is_open:
 		book.float_here()  # an open book stays in the air, for reading
 	else:

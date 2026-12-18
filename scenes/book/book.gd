@@ -132,6 +132,9 @@ var _hand_spin := Vector3.ZERO
 var _attach := 0.0
 ## Held by the spine (true) or by the page edge.
 var _grip_spine := true
+## Held just where the hand took it, at this offset from the hand.
+var _free_grip := false
+var _grip := Transform3D.IDENTITY
 ## The front cover (and the volume cover, if any) has loaded.
 var _cover_settled := false
 
@@ -552,9 +555,14 @@ func set_hovered(on: bool) -> void:
 	_hover_time = 0.0
 
 
-func grab(hand: Node3D, head_node: Node3D, by_spine: bool = true) -> void:
+func grab(hand: Node3D, head_node: Node3D, by_spine: bool = true, where_held: bool = false) -> void:
 	holder = hand
 	_grip_spine = by_spine
+	# Taken in the hand (not by the laser): it stays just as the hand closed
+	# on it, at whatever spot and angle.
+	_free_grip = where_held and not is_open
+	if _free_grip:
+		_grip = hand.global_transform.affine_inverse() * global_transform
 	head = head_node
 	state = State.HELD
 	_hover = false
@@ -575,6 +583,7 @@ func open() -> void:
 	if is_open:
 		return
 	is_open = true
+	_free_grip = false  # closed again, it goes back to the usual hold
 	_ensure_open()
 	_closed.visible = false
 	_body.collision_layer = 0
@@ -901,6 +910,8 @@ func _track_hand(delta: float) -> void:
 func _held_transform() -> Transform3D:
 	var hand := holder.global_transform
 	if not is_open:
+		if _free_grip:
+			return hand * _grip
 		if holder is XRController3D:
 			return hand * palm_hold(str((holder as XRController3D).tracker).begins_with("left"), _grip_spine)
 		return hand * Transform3D(Basis.IDENTITY, Vector3(0, 0.06, -0.1))

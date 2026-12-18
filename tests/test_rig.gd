@@ -256,6 +256,28 @@ func _test_two_hand_open(player: Player) -> void:
 	step.call()
 	await get_tree().create_timer(Book.FOLD_TIME + 0.15).timeout
 	check(not book.is_open and not book._pry and book._closed.visible, "let go early, it falls shut in the hand")
+	# Hold it anywhere: a hand that takes it by touch keeps it just there.
+	inter._let_go(l, book)
+	book.return_to_shelf()
+	await get_tree().create_timer(0.6).timeout
+	book.global_transform = Transform3D(Basis(Vector3(1, 0.3, 0.2).normalized(), 0.9), Vector3(6, 1.2, 6))
+	l.hold.global_transform = Transform3D(Basis(Vector3.UP, 0.4), book.global_transform * Vector3(-0.03, 0.05, 0.01))
+	var rel := l.hold.global_transform.affine_inverse() * book.global_transform
+	inter._take(l, book, true)
+	l.hold.global_transform = Transform3D(Basis(Vector3.RIGHT, 0.7), Vector3(5.5, 1.4, 6.3))
+	for i in 20:
+		await get_tree().process_frame
+	var now_rel := l.hold.global_transform.affine_inverse() * book.global_transform
+	check(now_rel.origin.distance_to(rel.origin) < 0.002 and now_rel.basis.x.distance_to(rel.basis.x) < 0.01, "taken by touch, it stays where the hand closed on it (off %.4f)" % now_rel.origin.distance_to(rel.origin))
+	# Pass it over: the other hand takes its cover, the first lets go.
+	r.hold.global_position = book.global_transform * Vector3(0.02, 0, book.thickness / 2.0 + 0.01)
+	await get_tree().physics_frame
+	await get_tree().physics_frame
+	r.down = {"grip": true}
+	step.call()
+	inter._let_go(l, book)
+	check(inter._state.right.held == book and inter._state.left.held == null and not book._pry and book.state == Book.State.HELD, "let go with the first hand and the other has it")
+	r.down = {}
 	book.queue_free()
 	inter.queue_free()
 	for h in hands:

@@ -49,7 +49,8 @@ like any PC VR app.
 
 | | Quest | Desktop |
 |---|---|---|
-| Take a book off the shelf | Point + grip | Aim dot + right mouse (hold) |
+| Take a book off the shelf | Point + grip (it flies to your hand), or reach out and grip it anywhere (it stays just where you took it) | Aim dot + right mouse (hold) |
+| Pass a book to the other hand | Grip it with the other hand, let go with the first | |
 | Open / next page | Trigger | Left mouse |
 | Open it with both hands | Hold the book, grip its other cover with your free hand and pull your hands apart | |
 | Previous page | A / X | F |
