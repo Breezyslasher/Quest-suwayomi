@@ -230,6 +230,24 @@ func stand() -> void:
 	place_at(to)
 
 
+## VR: put your view (horizontally) and the body on `t`, the play space's
+## floor on its floor, facing its way.
+func _xr_place_direct(t: Transform3D) -> void:
+	var cam := head as Node3D
+	var yaw := t.basis.get_euler().y
+	var turn := yaw - cam.global_rotation.y
+	origin.global_transform = Transform3D(Basis(Vector3.UP, turn), Vector3.ZERO) * origin.global_transform
+	var o := origin.global_position
+	o.x += t.origin.x - cam.global_position.x
+	o.z += t.origin.z - cam.global_position.z
+	o.y = t.origin.y
+	origin.global_position = o
+	if _body != null:
+		var b := _body as CharacterBody3D
+		b.global_transform = Transform3D(Basis(Vector3.UP, yaw), t.origin)
+		b.velocity = Vector3.ZERO
+
+
 func _set_moving(on: bool) -> void:
 	if _body != null:
 		_body.set("enabled", on)
@@ -251,7 +269,13 @@ func place_at(t: Transform3D) -> void:
 		seated = null
 		_stand_at = Transform3D()
 		if xr_active:
+			# While seated the play space moved onto the seat and the body
+			# stayed behind: the body's teleport keeps the gap between the two,
+			# which would now drop your view through the floor or into a wall
+			# (a black screen). Put both on the spot directly instead.
+			_xr_place_direct(t)
 			_set_moving(true)
+			return
 	if xr_active:
 		# The PlayerBody's teleport moves the play space along with the body,
 		# keeping the gap between them, so only one of the two may be moved

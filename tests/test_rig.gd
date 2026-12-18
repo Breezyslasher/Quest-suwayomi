@@ -47,8 +47,15 @@ func _ready() -> void:
 	player.sit(vseat)
 	var want := vseat.sit_transform().origin + Vector3(0, Player.SEATED_EYE, 0)
 	check(not bool(body.enabled) and player.head.global_position.distance_to(want) < 0.01, "VR: sitting puts your eyes over the seat, body held still (%s)" % player.head.global_position)
+	# Lean over a little, as you would sitting down, then get up.
+	player.head.position = Vector3(0.15, 1.1, 0.1)
 	player.stand()
+	var up := vseat.stand_transform().origin
+	var cam_flat := Vector2(player.head.global_position.x, player.head.global_position.z)
 	check(bool(body.enabled) and not player.is_seated(), "VR: standing up frees the body again")
+	check(absf(player.origin.global_position.y - up.y) < 0.01 and cam_flat.distance_to(Vector2(up.x, up.z)) < 0.01, "VR: getting up puts your view over the spot, floor on the floor (origin %s, head %s)" % [player.origin.global_position, player.head.global_position])
+	check((body as Node3D).global_position.distance_to(up) < 0.01, "VR: and the body under you")
+	player.head.position = Vector3.ZERO
 	chair.queue_free()
 	await _test_spines()
 	await _test_physics()
