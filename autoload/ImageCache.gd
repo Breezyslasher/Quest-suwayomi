@@ -210,7 +210,9 @@ static func decode_image(bytes: PackedByteArray, max_size: int) -> Image:
 	elif bytes[0] == 0x89 and bytes[1] == 0x50:
 		err = img.load_png_from_buffer(bytes)
 	elif bytes.slice(0, 4).get_string_from_ascii() == "RIFF" and bytes.slice(8, 12).get_string_from_ascii() == "WEBP":
-		err = img.load_webp_from_buffer(bytes)
+		# Animated WebP (which Godot can't read): its first frame, as a still.
+		var still := webp_first_frame(bytes)
+		err = img.load_webp_from_buffer(still if not still.is_empty() else bytes)
 	else:
 		# GIF, AVIF and anything else Godot can't decode.
 		return null
@@ -224,6 +226,45 @@ static func decode_image(bytes: PackedByteArray, max_size: int) -> Image:
 		img.resize(max(1, int(img.get_width() * s)), max(1, int(img.get_height() * s)), Image.INTERPOLATE_CUBIC)
 	img.generate_mipmaps()
 	return img
+
+
+## An animated WebP's first frame, repacked as a still WebP (empty when it
+## isn't animated, or can't be read). Godot's WebP loader only reads stills.
+static func webp_first_frame(bytes: PackedByteArray) -> PackedByteArray:
+	if bytes.size() < 30 or bytes.slice(12, 16).get_string_from_ascii() != "VP8X":
+		return PackedByteArray()
+	if (bytes[20] & 0x02) == 0:
+		return PackedByteArray()  # VP8X without animation: a still already
+	var i := 12
+	while i + 8 <= bytes.size():
+		var id := bytes.slice(i, i + 4).get_string_from_ascii()
+		var size := bytes.decode_u32(i + 4)
+		if id == "ANMF" and i + 8 + size <= bytes.size() and size >= 16:
+			var frame := bytes.slice(i + 8, i + 8 + size)
+			var w := (frame[6] | frame[7] << 8 | frame[8] << 16) + 1
+			var h := (frame[9] | frame[10] << 8 | frame[11] << 16) + 1
+			var data := frame.slice(16)  # ALPH (maybe) and VP8 / VP8L
+			var body := PackedByteArray()
+			if data.slice(0, 4).get_string_from_ascii() == "ALPH":
+				# Lossy with alpha: needs the extended header saying so.
+				var vp8x := PackedByteArray([0x10, 0, 0, 0])
+				for v: int in [w - 1, h - 1]:
+					vp8x.append_array(PackedByteArray([v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF]))
+				body.append_array("VP8X".to_ascii_buffer())
+				body.append_array(_u32(vp8x.size()))
+				body.append_array(vp8x)
+			body.append_array(data)
+			var out := "RIFF".to_ascii_buffer()
+			out.append_array(_u32(4 + body.size()))
+			out.append_array("WEBP".to_ascii_buffer())
+			out.append_array(body)
+			return out
+		i += 8 + size + (size & 1)
+	return PackedByteArray()
+
+
+static func _u32(v: int) -> PackedByteArray:
+	return PackedByteArray([v & 0xFF, (v >> 8) & 0xFF, (v >> 16) & 0xFF, (v >> 24) & 0xFF])
 
 
 static func default_colors() -> Dictionary:

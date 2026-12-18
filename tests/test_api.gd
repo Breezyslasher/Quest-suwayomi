@@ -85,6 +85,7 @@ func _ready() -> void:
 
 	await _test_stores()
 	await _test_auth()
+	_test_webp()
 
 	var bad := ImageCache.decode_image(PackedByteArray([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13]), 512)
 	check(bad == null, "garbage bytes are rejected, not crashed on")
@@ -195,3 +196,20 @@ func _test_auth() -> void:
 	Settings.profiles = saved_profiles
 	Settings.active_profile = saved_active
 	Settings.save_settings()
+
+
+## Every kind of WebP decodes: lossy, lossless, with transparency, and
+## animated (its first frame).
+func _test_webp() -> void:
+	var kinds := {"lossy": false, "lossless": false, "alpha_lossy": true, "alpha_lossless": true, "anim": false, "anim_alpha": true, "anim_lossless": false}
+	for k: String in kinds:
+		var bytes := FileAccess.get_file_as_bytes("res://tests/fixtures/webp/%s.webp" % k)
+		var img := ImageCache.decode_image(bytes, 4096)
+		var ok := img != null and img.get_width() == 64 and img.get_height() == 96
+		if ok and k.begins_with("anim") and not k.ends_with("alpha"):
+			# The first frame (red), not the second (green).
+			var c := img.get_pixel(40, 10)
+			ok = c.r > 0.6 and c.g < 0.4
+		check(ok, "WebP %s decodes" % k)
+	var still := ImageCache.webp_first_frame(FileAccess.get_file_as_bytes("res://tests/fixtures/webp/lossy.webp"))
+	check(still.is_empty(), "a still WebP is used as it is")
