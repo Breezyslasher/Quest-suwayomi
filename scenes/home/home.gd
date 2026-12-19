@@ -202,6 +202,9 @@ func apply_settings() -> void:
 		build(_shelves)
 		return
 	if Settings.season_now() != season_name:
+		if HouseOutside.pitched(theme_name) and (Settings.season_now() == "winter") != (season_name == "winter"):
+			build(_shelves)  # snow on (or off) the roof
+			return
 		season_name = Settings.season_now()
 		_build_outdoors()
 	apply_lighting(Settings.lighting)
@@ -468,6 +471,7 @@ func _build_furniture() -> void:
 	if has_stairs():
 		_build_stairs()
 		_build_house_upstairs()
+		HouseOutside.build(_static, theme_name, size, season_name)
 	if _lamp == null:
 		_lamp = OmniLight3D.new()
 		_lamp.position = Vector3(s / 2.0 - 1.0, 1.2, s / 2.0 - 1.6)
@@ -1078,7 +1082,8 @@ func _build_house_upstairs() -> void:
 	_slab_with_hole(slabs, boards, s, u - 0.025, 0.05, well, true)
 	slabs.add(ceiling, Vector3(s, 0.1, s), Vector3(0, u + UPPER_H + 0.05, 0))
 	var roof: Material = Mats.lit(Color(0.16, 0.16, 0.17), 0.8) if theme_name == "penthouse" else Mats.pbr("roof_09", 2.0)
-	slabs.add(roof, Vector3(s + 0.6, 0.12, s + 0.6), Vector3(0, u + UPPER_H + 0.16, 0))
+	if not HouseOutside.pitched(theme_name):
+		slabs.add(roof, Vector3(s + 0.6, 0.12, s + 0.6), Vector3(0, u + UPPER_H + 0.16, 0))
 	# Outside walls, with their windows.
 	var openings := RoomTheme.upper_openings(theme_name, s)
 	var outside := [

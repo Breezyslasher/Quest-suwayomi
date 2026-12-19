@@ -99,6 +99,12 @@ TEXTURES = [
     "wood_planks_grey",            # house siding
     "roof_09",                     # house roofs, treehouse roof
     "castle_wall_slates",          # treehouse fireplace
+    "white_planks_clean",          # suburban house siding
+    "clay_roof_tiles",             # study roof
+    "grey_roof_tiles",             # suburban roof
+    "concrete_tile_facade",        # penthouse outside walls
+    "stone_wall_02",               # plinths, chimneys' caps
+    "stone_pathway",               # garden path
 ]
 # Skies seen through the windows: Poly Haven HDRIs ("pure sky", no ground),
 # their tonemapped JPG cut down to 2048x1024.

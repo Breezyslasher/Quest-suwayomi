@@ -1302,7 +1302,8 @@ func _test_rooms() -> void:
 				check(home.season_name == "winter" and home._outdoors.season == "winter", "%s: the season changes outside" % theme)
 				await get_tree().process_frame
 				var ground: MeshInstance3D = home._outdoors.get_node("Ground")
-				var tex: Texture2D = (ground.material_override as StandardMaterial3D).albedo_texture
+				var mat := ground.material_override
+				var tex: Texture2D = mat.get_shader_parameter("tex") if mat is ShaderMaterial else (mat as StandardMaterial3D).albedo_texture
 				check(theme == "penthouse" or tex.resource_path.contains("snow"), "%s: snow on the ground in winter" % theme)
 			home.queue_free()
 			await get_tree().process_frame
