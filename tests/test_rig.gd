@@ -65,6 +65,7 @@ func _ready() -> void:
 	await _test_physics()
 	await _test_neighbours()
 	await _test_reshelve()
+	await _test_bin()
 	await _test_store()
 	await _test_directory()
 	await _test_corners()
@@ -424,6 +425,85 @@ func _test_two_hand_open(player: Player) -> void:
 	inter.queue_free()
 	for h in hands:
 		h.hold.queue_free()
+
+
+## The bin: lift the lid off, drop a book in, put the lid back on and the
+## series leaves the library; if the server says no it stays in the bin.
+func _test_bin() -> void:
+	var home := HomeRoom.new()
+	add_child(home)
+	var removed: Array = []
+	var answer := {"error": ""}
+	home.remove_on_server = func(id: int) -> String:
+		await get_tree().create_timer(0.1).timeout
+		if answer.error.is_empty():
+			removed.append(id)
+		return answer.error
+	var mk := func(id: int, title: String) -> Dictionary:
+		return {"id": id, "title": title, "thumbnail": "", "chapter_count": 10, "categories": []}
+	Library.categories = []
+	Library.mangas = [mk.call(1, "A"), mk.call(2, "B"), mk.call(3, "C")]
+	home.build([{"id": 0, "name": "Library", "mangas": Library.mangas.duplicate()}])
+	for i in 10:
+		await get_tree().process_frame
+	var can := home.bin
+	check(can != null and can.lid_on, "every room has a bin, its lid on")
+	var top := can.global_position + Vector3(0, TrashCan.RIM * TrashCan.SCALE + 0.3, 0)
+	var q := PhysicsRayQueryParameters3D.create(top, can.global_position - Vector3(0, 0.5, 0), 1)
+	var hit := home.get_world_3d().direct_space_state.intersect_ray(q)
+	check(not hit.is_empty() and hit.position.y < can.global_position.y + 0.12, "the bin is open at the top, with a bottom (inside floor at %.2f)" % (hit.position.y - can.global_position.y if not hit.is_empty() else -1.0))
+	# Lift the lid off and set it down away from the bin.
+	var hand := Node3D.new()
+	home.add_child(hand)
+	hand.global_position = can.lid.global_position + Vector3(0, 0.05, 0)
+	can.grab_lid(hand)
+	for i in 20:
+		hand.global_position += Vector3(0.04, 0.0, 0.0)
+		await get_tree().process_frame
+	for i in 5:
+		await get_tree().physics_frame
+	can.release_lid()
+	check(not can.lid_on and not can.lid.freeze, "let go away from the bin, the lid drops")
+	for i in 90:
+		await get_tree().physics_frame
+	check(can.lid.global_position.distance_to(can.global_position) < 1.5, "and doesn't roll off across the room (%.2f m away)" % can.lid.global_position.distance_to(can.global_position))
+	# A book from the shelf, dropped in.
+	var reading: Bookcase = home.cases[0]
+	var book: Book = reading.books[1]
+	var hand2 := Node3D.new()
+	home.add_child(hand2)
+	hand2.global_position = top + Vector3(0, 0, 0.1)  # (a held book hangs 10 cm in front)
+	book.grab(hand2, null)
+	for i in 20:
+		await get_tree().process_frame
+	book.drop()
+	for i in 120:
+		await get_tree().physics_frame
+	check(can.books_inside() == [book], "a book dropped in lies in the bin")
+	var closed: Array = []
+	can.closed_on.connect(func(bs: Array) -> void: closed.append(bs))
+	# Server says no: it stays in the bin, still in the library.
+	answer.error = "offline"
+	hand.global_position = can.lid.global_position
+	can.grab_lid(hand)
+	hand.global_position = can.seat().origin + Vector3(0.05, 0.06, 0.0)
+	await get_tree().process_frame
+	can.release_lid()
+	await get_tree().create_timer(0.7).timeout
+	check(can.lid_on and closed.size() == 1, "let go over the bin, the lid goes back on")
+	check(is_instance_valid(book) and reading.books.has(book) and removed.is_empty(), "if the server says no, the book stays")
+	# Again, the server agreeing.
+	answer.error = ""
+	can.toggle_lid()
+	await get_tree().create_timer(0.5).timeout
+	check(not can.lid_on, "point and press: the lid comes off")
+	can.toggle_lid()
+	await get_tree().create_timer(0.7).timeout
+	check(removed == [2] and not is_instance_valid(book), "lid back on: the series is removed from the library")
+	check(reading.books.size() == 2 and reading.mangas.size() == 2 and reading.books[0].shelf_next == reading.books[1], "and its bookcase closes the gap")
+	check(not Library.owns(2) and Library.owns(1), "the library forgets it")
+	home.queue_free()
+	await get_tree().process_frame
 
 
 ## Put a book on another bookcase and it goes there; if the server says
@@ -988,6 +1068,44 @@ func _test_treehouse(home: HomeRoom, n: int) -> void:
 	check(upper == 5, "treehouse: windows and a balcony door upstairs")
 
 
+## The houses with stairs: W walks you up them onto the landing, the upper
+## floor holds you, and walking back down brings you to the ground floor.
+func _test_stairs(home: HomeRoom, theme: String) -> void:
+	var st := HomeRoom.stair_line(home.size)
+	var zc: float = (float(st.z0) + float(st.z1)) / 2.0
+	var p := Player.new()
+	add_child(p)
+	p.place_at(Transform3D(Basis(Vector3.UP, -PI / 2.0), Vector3(float(st.x0) - 0.8, 0, zc)))  # facing +x, up the stairs
+	for i in 600:
+		p.desktop_step(Vector3(0, 0, -1), 1.0 / 60.0)
+		if p.head.global_position.x > float(st.x1) + 0.4:
+			break
+	var feet := p.head.global_position - Vector3(0, Player.EYE, 0)
+	check(absf(feet.y - HomeRoom.UPPER_Y) < 0.03 and feet.x > float(st.x1), "%s: W walks you up the stairs onto the landing (feet %s)" % [theme, feet])
+	# Along the landing and through a door into a room.
+	p.place_at(Transform3D(Basis.IDENTITY, Vector3(home.size / 4.0, HomeRoom.UPPER_Y, home.size / 2.0 - 1.4)))  # facing -z
+	for i in 120:
+		p.desktop_step(Vector3(0, 0, -1), 1.0 / 60.0)
+	feet = p.head.global_position - Vector3(0, Player.EYE, 0)
+	check(absf(feet.y - HomeRoom.UPPER_Y) < 0.03 and feet.z < home.size / 2.0 - HomeRoom.LANDING - 0.5, "%s: through the door into a room upstairs (feet %s)" % [theme, feet])
+	# Back down.
+	p.place_at(Transform3D(Basis(Vector3.UP, PI / 2.0), Vector3(float(st.x1) + 0.4, HomeRoom.UPPER_Y, zc)))  # facing -x
+	for i in 600:
+		p.desktop_step(Vector3(0, 0, -1), 1.0 / 60.0)
+		if p.head.global_position.x < float(st.x0) - 0.3:
+			break
+	feet = p.head.global_position - Vector3(0, Player.EYE, 0)
+	check(absf(feet.y) < 0.03, "%s: and back down to the ground floor (feet %s)" % [theme, feet])
+	# The balustrade keeps you on the stairs.
+	p.place_at(Transform3D(Basis.IDENTITY, Vector3(float(st.x0) + 2.5, HomeRoom.stair_height(home.size, float(st.x0) + 2.5) + 0.05, zc)))  # facing -z, off the open side
+	for i in 120:
+		p.desktop_step(Vector3(0, 0, -1), 1.0 / 60.0)
+	feet = p.head.global_position - Vector3(0, Player.EYE, 0)
+	check(feet.z > float(st.z0) - 0.1 and feet.y > 0.8, "%s: the balustrade keeps you on the stairs (feet %s)" % [theme, feet])
+	p.queue_free()
+	await get_tree().process_frame
+
+
 ## Upstairs bookcases: empty until you pick a category for one; then that
 ## category's books go up there (what doesn't fit stays downstairs), and the
 ## sign picks the next category.
@@ -1064,7 +1182,7 @@ func _test_upstairs_shelves(home: HomeRoom, n: int) -> void:
 func _test_seats(home: HomeRoom, theme: String) -> void:
 	await get_tree().process_frame  # the room built before this one goes
 	var seats: Array = home.find_children("Seat", "Seat", true, false)
-	var want_seats := {"study": 2, "penthouse": 4, "treehouse": 2, "suburban": 2}
+	var want_seats := {"study": 5, "penthouse": 6, "treehouse": 2, "suburban": 4}
 	check(seats.size() == want_seats[theme], "%s: somewhere to sit (%d seats)" % [theme, seats.size()])
 	var odd := 0
 	for seat: Seat in seats:
@@ -1126,7 +1244,7 @@ func _test_ambience(home: HomeRoom, theme: String) -> void:
 
 func _test_rooms() -> void:
 	var saved := [Settings.room_theme, Settings.season]
-	var want := {"study": 2, "penthouse": 1, "treehouse": 8, "suburban": 3}
+	var want := {"study": 6, "penthouse": 3, "treehouse": 8, "suburban": 6}
 	for theme: String in RoomTheme.THEMES:
 		for n in [10, 400]:
 			Settings.room_theme = theme
@@ -1142,7 +1260,7 @@ func _test_rooms() -> void:
 					ms.append({"id": id, "title": "x", "thumbnail": "", "chapter_count": 40, "categories": []})
 				shelves.append({"id": c + 1, "name": "C%d" % c, "mangas": ms})
 			home.build(shelves)
-			check(home.theme_name == theme and home.windows.size() == want[theme], "%s (%d series): built with %d windows" % [theme, n, want[theme]])
+			check(home.theme_name == theme and home.windows.size() == want[theme], "%s (%d series): built with %d windows (want %d)" % [theme, n, home.windows.size(), want[theme]])
 			var clash := 0
 			for w: RoomWindow in home.windows:
 				var upstairs := w.global_position.y > 2.5
@@ -1163,6 +1281,8 @@ func _test_rooms() -> void:
 				await _test_ambience(home, theme)
 			if theme == "treehouse":
 				await _test_treehouse(home, n)
+			elif home.has_stairs() and n == 10:
+				await _test_stairs(home, theme)
 			check(home._outdoors != null and home._outdoors.kind == str(RoomTheme.data(theme).outside), "%s: its view outside" % theme)
 			if n == 10:
 				# Open everything; doors stop blocking the way out.

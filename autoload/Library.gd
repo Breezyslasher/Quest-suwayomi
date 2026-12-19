@@ -110,6 +110,12 @@ func add_bought(manga: Dictionary, category_id: int) -> Dictionary:
 	return copy
 
 
+## A series was thrown out (taken out of the library on the server).
+func forget(manga_id: int) -> void:
+	mangas = mangas.filter(func(m: Dictionary) -> bool: return int(m.id) != manga_id)
+	shelves = group_by_category(categories, mangas)
+
+
 ## After reading: keep the shelf badge in step without a full reload.
 func set_unread(manga_id: int, unread: int) -> void:
 	for m in mangas:

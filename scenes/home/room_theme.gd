@@ -9,6 +9,8 @@ extends RefCounted
 ##              with a stone fireplace, and up the ladder a bedroom, a den and a
 ##              landing with a balcony; a deck by the door
 ##   suburban   a family house: sash windows over a street of houses
+## All but the treehouse have stairs up the front wall to an upper floor: a
+## landing and two rooms, different in each house (see HomeRoom).
 
 const THEMES := ["study", "penthouse", "treehouse", "suburban"]
 const NAMES := {
@@ -101,9 +103,15 @@ static func material(spec: Variant) -> Material:
 static func openings(name: String, size: float) -> Array:
 	var q := size / 4.0
 	var h := size / 2.0
+	# The stairs climb the front wall from its left end (closed underneath
+	# in the older houses): a window past the top, another by the door end
+	# of the right wall.
+	var st := HomeRoom.stair_line(size)
+	var past: float = (float(st.x1) + h) / 2.0
 	match valid(name):
 		"penthouse":
-			return [[1, 0.0, size - 0.5, 0.0, 2.8, "glasswall"]]
+			# Floor-to-ceiling glass behind the stairs, the door past them.
+			return [[1, 0.0, size - 0.5, 0.0, 2.8, "glasswall", past, 1.2]]
 		"treehouse":
 			return [
 				[1, -q, 1.0, 1.0, 1.2, "casement"],
@@ -112,8 +120,35 @@ static func openings(name: String, size: float) -> Array:
 			]
 		"suburban":
 			return [
-				[1, -q + 0.25, 1.0, 0.95, 1.55, "sash"],
-				[1, q - 0.25, 1.0, 0.95, 1.55, "sash"],
+				[1, past, 1.0, 0.95, 1.55, "sash"],
 				[3, -(h - 1.2), 1.0, 0.95, 1.55, "sash"],
 			]
-	return [[1, -q, 1.1, 1.0, 1.5, "casement"], [1, q, 1.1, 1.0, 1.5, "casement"]]
+	return [[1, past, 1.1, 1.0, 1.5, "casement"], [3, -(h - 1.2), 1.1, 1.0, 1.5, "casement"]]
+
+
+## Upstairs windows (and glass), as openings above: [wall, along, width,
+## sill, height, style], heights from the upper floor.
+static func upper_openings(name: String, size: float) -> Array:
+	var q := size / 4.0
+	match valid(name):
+		"penthouse":
+			return [
+				[1, 0.0, size - 0.5, 0.0, 2.4, "glasswall"],
+				[2, 1.9, 0.9, 0.3, 1.9, "casement"],
+				[3, 0.8, 0.9, 0.3, 1.9, "casement"],
+			]
+		"suburban":
+			return [
+				[1, -q, 1.0, 0.85, 1.35, "sash"],
+				[1, q, 1.0, 0.85, 1.35, "sash"],
+				[2, 0.6, 1.0, 0.85, 1.35, "sash"],
+				[3, 0.8, 1.0, 0.85, 1.35, "sash"],
+			]
+		"study":
+			return [
+				[1, -q, 1.1, 0.9, 1.3, "casement"],
+				[1, q, 1.1, 0.9, 1.3, "casement"],
+				[2, 1.9, 1.0, 0.9, 1.3, "casement"],
+				[3, 0.8, 1.0, 0.9, 1.3, "casement"],
+			]
+	return []

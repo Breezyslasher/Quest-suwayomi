@@ -23,6 +23,7 @@ const STORE_FIELDS := "id title thumbnailUrl inLibrary description author artist
 const STORE_MUTATION := "mutation($input: FetchSourceMangaInput!) { fetchSourceManga(input: $input) { hasNextPage mangas { " + STORE_FIELDS + " } } }"
 ## Full details of one series from its source (blurb, author, genres).
 const DETAILS_MUTATION := "mutation($id: Int!) { fetchManga(input: { id: $id }) { manga { " + STORE_FIELDS + " } } }"
+const REMOVE_MUTATION := "mutation($id: Int!) { updateManga(input: { id: $id, patch: { inLibrary: false } }) { manga { id inLibrary } } }"
 const BUY_MUTATION := "mutation($id: Int!) { updateManga(input: { id: $id, patch: { inLibrary: true } }) { manga { id inLibrary } } }"
 ## Ask the source for a series' chapter list (needed before a first read).
 const FETCH_CHAPTERS_MUTATION := "mutation($id: Int!) { fetchChapters(input: { mangaId: $id }) { chapters { id } } }"
@@ -455,6 +456,14 @@ func buy(manga_id: int, category_id: int) -> String:
 		var moved := await move_manga(manga_id, 0, category_id)
 		return moved.error
 	return ""
+
+
+## Take a series out of the library (it stays on the server, like a book
+## given away: it can be bought again in a bookstore). Returns the error, ""
+## on success.
+func remove_from_library(manga_id: int) -> String:
+	var res := await graphql(REMOVE_MUTATION, {"id": manga_id})
+	return res.error
 
 
 ## Have the server fetch a series' chapter list from its source.

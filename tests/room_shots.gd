@@ -84,6 +84,14 @@ func _ready() -> void:
 			main.player.stand()
 		if run[0] == "treehouse":
 			await _treehouse(home, cam, name)
+		elif home.has_stairs():
+			await _upstairs(home, cam, name)
+		if home.bin != null:
+			var b := home.bin.global_position
+			cam.global_position = b + Vector3(-0.3, 1.5, -1.6)
+			cam.look_at(b + Vector3(0, 0.5, 0))
+			await _frames(5)
+			await _shot(name + "_bin")
 	Settings.room_theme = "study"
 	Settings.season = "auto"
 	Settings.upstairs_shelves = {}
@@ -105,6 +113,29 @@ func _treehouse(home: HomeRoom, cam: Camera3D, name: String) -> void:
 		"denshelf": [Vector3(h - 1.0, u + 1.6, h - 0.6), Vector3(h / 2.0, u + 1.1, 0.2)],
 		"bedshelf": [Vector3(-0.6, u + 1.6, -h + 1.6), Vector3(h, u + 1.1, -h / 2.0 - 0.3)],
 		"landing": [Vector3(-0.5, u + 1.6, 0.4), Vector3(-h, u + 0.6, h - 1.2)],
+		"house": [Vector3(6.5, 4.5, h + 7.0), Vector3(0, 2.6, 0)],
+	}
+	for k: String in views:
+		var v: Array = views[k]
+		cam.global_position = v[0]
+		cam.look_at(v[1])
+		await _frames(6)
+		await _shot("%s_%s" % [name, k])
+
+
+## The stairs, the landing and both rooms up them.
+func _upstairs(home: HomeRoom, cam: Camera3D, name: String) -> void:
+	var h := home.size / 2.0
+	var u := HomeRoom.UPPER_Y
+	var back := h - HomeRoom.LANDING
+	var views := {
+		"stairs": [Vector3(1.6, 1.6, 0.0), Vector3(-1.0, 1.4, h)],
+		"stairs2": [Vector3(-h + 1.4, 1.6, -0.5), Vector3(h, 2.6, h - 0.4)],
+		"landing": [Vector3(h - 0.5, u + 1.6, h - 0.4), Vector3(-h, u + 0.6, back)],
+		"left": [Vector3(-0.5, u + 1.6, back - 0.4), Vector3(-h, u + 0.6, -h + 0.5)],
+		"left2": [Vector3(-h + 0.4, u + 1.6, -h + 0.4), Vector3(0, u + 0.6, back)],
+		"right": [Vector3(0.5, u + 1.6, back - 0.4), Vector3(h, u + 0.6, -h + 0.5)],
+		"right2": [Vector3(h - 0.4, u + 1.6, -h + 0.4), Vector3(0, u + 0.6, back)],
 		"house": [Vector3(6.5, 4.5, h + 7.0), Vector3(0, 2.6, 0)],
 	}
 	for k: String in views:

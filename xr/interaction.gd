@@ -11,6 +11,8 @@ extends Node3D
 ##   Stick on book hand .. left/right turns pages, up/down resizes the book
 ##   Other hand grips a ... pull your hands apart to fold it open; let go
 ##   closed book you hold   before it's halfway and it falls shut
+##   Grip the bin's lid ... lift it off; let go over the bin to put it back
+##                          (point at it and press: off, or back on)
 
 ## The menu button (left controller, or Tab on desktop).
 signal menu_pressed(side: String)
@@ -108,6 +110,17 @@ func _update_hand(h: HandInput, delta: float) -> void:
 
 	_update_hand_pose(h, st, held)
 
+	# Holding a bin's lid: let go to put it down (or back on).
+	var lid_held: Variant = st.get("lid")
+	if lid_held != null:
+		if not is_instance_valid(lid_held):
+			st.lid = null
+		elif h.released("grip"):
+			st.lid = null
+			(lid_held as TrashCan).release_lid()
+			h.pulse(0.2, 0.03)
+		return
+
 	if st.get("pry") != null:
 		_update_pry(h, st)
 		return
@@ -115,8 +128,15 @@ func _update_hand(h: HandInput, delta: float) -> void:
 	if held == null:
 		var other := _other_hand(h)
 		var in_other: Book = _state[other.side].held if other != null else null
+		var near_lid := _lid_in_reach(h) if h.pressed("grip") else null
 		if h.pressed("grip") and in_other != null and not in_other.is_open and not h.desktop and (near == in_other or target == in_other):
 			_start_pry(h, st, other, in_other)
+		elif h.pressed("grip") and (near_lid != null or (near == null and target is TrashCan)):
+			var can: TrashCan = near_lid if near_lid != null else (target as TrashCan)
+			if not can.busy and not can.holding_lid():
+				can.grab_lid(h.hold)
+				st.lid = can
+				h.pulse(0.3, 0.04)
 		elif h.pressed("grip") and near != null:
 			_take(h, near, true)
 		elif h.pressed("grip") and target is Book:
@@ -124,6 +144,9 @@ func _update_hand(h: HandInput, delta: float) -> void:
 		elif h.pressed("trigger"):
 			if target is UIButton:
 				(target as UIButton).press()
+				h.pulse(0.2, 0.03)
+			elif target is TrashCan:
+				(target as TrashCan).toggle_lid()
 				h.pulse(0.2, 0.03)
 			elif _floating_open() != null:
 				_floating_open().next_page()
@@ -343,6 +366,23 @@ func _book_in_reach(h: HandInput) -> Book:
 	return best
 
 
+## A bin's lid within reach of the palm.
+func _lid_in_reach(h: HandInput) -> TrashCan:
+	if h.desktop or h.hold == null:
+		return null
+	var q := PhysicsShapeQueryParameters3D.new()
+	var sphere := SphereShape3D.new()
+	sphere.radius = REACH * 1.5
+	q.shape = sphere
+	q.transform = Transform3D(Basis.IDENTITY, h.hold.global_position)
+	q.collision_mask = Book.BOOK_LAYER
+	for r in get_world_3d().direct_space_state.intersect_shape(q, 8):
+		var col: Object = r.collider
+		if col != null and col.has_meta("lid"):
+			return col.get_meta("lid")
+	return null
+
+
 func _ray(h: HandInput, ignore: Book) -> Dictionary:
 	if h.aim == null:
 		return {}
@@ -358,6 +398,8 @@ func _ray(h: HandInput, ignore: Book) -> Dictionary:
 	var target: Object = null
 	if col.has_meta("book"):
 		target = col.get_meta("book")
+	elif col.has_meta("lid"):
+		target = col.get_meta("lid")
 	elif col.has_meta("ui_button"):
 		target = col.get_meta("ui_button")
 	return {"from": from, "to": res.position, "target": target}

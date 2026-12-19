@@ -66,6 +66,14 @@ MODELS = [
     "small_wooden_table_01",        # library, by the rug
     "painted_wooden_chair_01",      # den writing desk
     "Shelf_01",                     # wall shelves
+    # Upstairs in the other houses, and the bin
+    "metal_trash_can",              # the bin (its rusty twin is stripped out)
+    "vintage_day_bed",              # study bedroom
+    "ClassicNightstand_01",         # study and penthouse bedrooms
+    "WoodenTable_03",               # study writing desk
+    "metal_office_desk",            # suburban home office
+    "television_02",                # suburban TV room, penthouse lounge
+    "coffee_table_round_01",        # penthouse lounge
 ]
 TEXTURES = [
     "herringbone_parquet",         # floor
