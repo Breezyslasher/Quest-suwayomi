@@ -249,29 +249,38 @@ func _build_shell() -> void:
 				holes.append(o)
 		_wall(slabs, wall, length, at, into, turn, holes)
 		var low := _spans(length, holes, 0.5)  # windows sit on the panelling
+		# The side walls' trims stop against the back and front walls' (where
+		# both ran into the corner, they overlapped and flickered).
+		var side := wi >= 2
+		var fit := func(sp: Vector2, d: float) -> Vector2:
+			if not side:
+				return sp
+			return Vector2(sp.x + (d if sp.x <= -length / 2.0 + 0.001 else 0.0), sp.y - (d if sp.y >= length / 2.0 - 0.001 else 0.0))
 		match str(t.panelling):
 			"panels":
 				# Skirting, panels between stiles, and a rail on top.
-				for sp: Vector2 in low:
+				for sp0: Vector2 in low:
+					for piece: Array in [[0.9, 0.02, 0.45], [0.14, 0.035, 0.07], [0.05, 0.05, 0.925], [0.025, 0.03, 0.885]]:
+						var sp: Vector2 = fit.call(sp0, float(piece[1]))
+						var mid := at + along * (sp.x + sp.y) / 2.0
+						slabs.add(trim, Vector3(sp.y - sp.x, float(piece[0]), float(piece[1])), mid + into * (float(piece[1]) / 2.0) + Vector3(0, float(piece[2]), 0), turn)
+					var sp: Vector2 = fit.call(sp0, 0.05)
 					var l := sp.y - sp.x
-					var mid := at + along * (sp.x + sp.y) / 2.0
-					slabs.add(trim, Vector3(l, 0.9, 0.02), mid + into * 0.01 + Vector3(0, 0.45, 0), turn)
-					slabs.add(trim, Vector3(l, 0.14, 0.035), mid + into * 0.0175 + Vector3(0, 0.07, 0), turn)
-					slabs.add(trim, Vector3(l, 0.05, 0.05), mid + into * 0.025 + Vector3(0, 0.925, 0), turn)
-					slabs.add(trim, Vector3(l, 0.025, 0.03), mid + into * 0.015 + Vector3(0, 0.885, 0), turn)
 					var n := maxi(1, int(floor(l / 0.9)))
 					for i in n + 1:
 						var off := sp.x + 0.04 + i * (l - 0.08) / n
 						slabs.add(trim, Vector3(0.07, 0.72, 0.03), at + into * 0.015 + along * off + Vector3(0, 0.5, 0), turn)
 			"skirting":
-				for sp: Vector2 in _spans(length, holes, 0.2):
+				for sp0: Vector2 in _spans(length, holes, 0.2):
+					var sp: Vector2 = fit.call(sp0, 0.015)
 					var mid := at + along * (sp.x + sp.y) / 2.0
 					slabs.add(trim, Vector3(sp.y - sp.x, 0.08, 0.015), mid + into * 0.0075 + Vector3(0, 0.04, 0), turn)
 		if bool(t.crown):
-			for sp: Vector2 in _spans(length, holes, WALL_H, WALL_H - 0.12):
-				var mid := at + along * (sp.x + sp.y) / 2.0
-				slabs.add(trim, Vector3(sp.y - sp.x, 0.09, 0.03), mid + into * 0.015 + Vector3(0, WALL_H - 0.045, 0), turn)
-				slabs.add(trim, Vector3(sp.y - sp.x, 0.04, 0.06), mid + into * 0.03 + Vector3(0, WALL_H - 0.02, 0), turn)
+			for sp0: Vector2 in _spans(length, holes, WALL_H, WALL_H - 0.12):
+				for piece: Array in [[0.09, 0.03, WALL_H - 0.045], [0.04, 0.06, WALL_H - 0.02]]:
+					var sp: Vector2 = fit.call(sp0, float(piece[1]))
+					var mid := at + along * (sp.x + sp.y) / 2.0
+					slabs.add(trim, Vector3(sp.y - sp.x, float(piece[0]), float(piece[1])), mid + into * (float(piece[1]) / 2.0) + Vector3(0, float(piece[2]), 0), turn)
 		# The windows and doors themselves.
 		var yaw := atan2(into.x, into.z)
 		for o: Array in holes:
@@ -1114,7 +1123,7 @@ func _build_house_upstairs() -> void:
 				windows.append(RoomWindow.make_window(_static, str(o[5]), Vector2(float(o[2]), float(o[4])), pos, atan2(into.x, into.z), trim))
 	if str(t.panelling) != "none":
 		# Skirting round the rooms.
-		for e: Array in [[Vector3(0, u, -h + 0.0075), Basis.IDENTITY, s], [Vector3(-h + 0.0075, u, 0), Basis(Vector3.UP, PI / 2.0), s], [Vector3(h - 0.0075, u, 0), Basis(Vector3.UP, PI / 2.0), s]]:
+		for e: Array in [[Vector3(0, u, -h + 0.0075), Basis.IDENTITY, s], [Vector3(-h + 0.0075, u, 0), Basis(Vector3.UP, PI / 2.0), s - 0.03], [Vector3(h - 0.0075, u, 0), Basis(Vector3.UP, PI / 2.0), s - 0.03]]:
 			slabs.add(trim, Vector3(float(e[2]), 0.08, 0.015), (e[0] as Vector3) + Vector3(0, 0.04, 0), e[1])
 	# The rooms' wall behind the landing, with a door into each; the wall
 	# between the rooms.
@@ -1280,7 +1289,7 @@ func _furnish_penthouse_upstairs(rooms: Dictionary, u: float) -> void:
 func _door_frame(slabs: Slabs, trim: Material, base: Vector3, along: Vector3, turn: Basis, w: float, ht: float) -> void:
 	const LIP := 0.015
 	for side: float in [-1.0, 1.0]:
-		slabs.add(trim, Vector3(0.07, ht, 0.14), base + along * side * (w / 2.0 + 0.035 - LIP) + Vector3(0, ht / 2.0, 0), turn)
+		slabs.add(trim, Vector3(0.07, ht - LIP, 0.14), base + along * side * (w / 2.0 + 0.035 - LIP) + Vector3(0, (ht - LIP) / 2.0, 0), turn)
 	slabs.add(trim, Vector3(w + 0.14 - 2.0 * LIP, 0.07, 0.14), base + Vector3(0, ht + 0.035 - LIP, 0), turn)
 
 

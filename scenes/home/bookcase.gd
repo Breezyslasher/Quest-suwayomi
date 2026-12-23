@@ -100,7 +100,7 @@ func _ready() -> void:
 	var dark := dark_material()
 	var front := DEPTH / 2.0
 	# Carcass: back, sides and dividers.
-	s.add(dark, Vector3(w, height, 0.02), Vector3(0, height / 2.0, -front + 0.01))
+	s.add(dark, Vector3(w - 2.0 * PANEL, height, 0.02), Vector3(0, height / 2.0, -front + 0.01))
 	for c in columns + 1:
 		var x := -w / 2.0 + PANEL / 2.0 + c * (COLUMN_W + PANEL)
 		s.add(wood, Vector3(PANEL, height, DEPTH), Vector3(x, height / 2.0, 0))
@@ -109,9 +109,12 @@ func _ready() -> void:
 		var sx := x + (-0.015 if c == 0 else (0.015 if c == columns else 0.0))
 		s.add(wood, Vector3(stile_w, height - FIRST_BOARD + 0.02, 0.018), Vector3(sx, (height + FIRST_BOARD) / 2.0 - 0.01, front + 0.009))
 	# Plinth: a recessed base with a moulded front and a cap strip.
-	s.add(dark, Vector3(w, FIRST_BOARD, DEPTH - 0.02), Vector3(0, FIRST_BOARD / 2.0, -0.01))
+	# (Each piece stops short of the faces of the next, so no two faces share
+	# a plane: those flicker.)
+	var base_h := FIRST_BOARD - 0.022  # up to the bottom shelf's underside
+	s.add(dark, Vector3(w - 2.0 * PANEL, base_h, DEPTH - 0.04), Vector3(0, base_h / 2.0, 0.0))
 	s.add(wood, Vector3(w + 0.03, FIRST_BOARD - 0.012, 0.03), Vector3(0, (FIRST_BOARD - 0.012) / 2.0, front + 0.0))
-	s.add(wood, Vector3(w + 0.04, 0.014, 0.045), Vector3(0, FIRST_BOARD - 0.007, front + 0.003))
+	s.add(wood, Vector3(w + 0.04, 0.013, 0.045), Vector3(0, FIRST_BOARD - 0.0075, front + 0.003))
 	# Shelves, each with an apron under its front edge (the lowest sits on the plinth).
 	for r in ROWS:
 		var y := FIRST_BOARD + r * ROW_H
@@ -161,7 +164,7 @@ func _build_sign(w: float, height: float) -> void:
 	s.add(Mats.lit(Color(0.12, 0.07, 0.045), 0.45), Vector3(board_w - 0.04, SIGN_H - 0.04, 0.02), Vector3(0, y, 0.02))
 	for side in [-1.0, 1.0]:
 		s.add(wood, Vector3(board_w, 0.03, 0.035), Vector3(0, y + side * (SIGN_H / 2.0 - 0.015), 0.025))
-		s.add(wood, Vector3(0.03, SIGN_H, 0.035), Vector3(side * (board_w / 2.0 - 0.015), y, 0.025))
+		s.add(wood, Vector3(0.03, SIGN_H - 0.06, 0.035), Vector3(side * (board_w / 2.0 - 0.015), y, 0.025))
 	s.build(self, "Sign")
 	var l := Mats.label(self, title, 0.0011, Color(1.0, 0.85, 0.55), Vector3(0, y + 0.025, 0.034), 96)
 	l.font = Book.spine_font("edge_wrap")

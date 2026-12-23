@@ -493,7 +493,7 @@ func _build_room() -> void:
 		sign.add(L.sign, Vector3(bw - 0.06, 0.56, 0.05), Vector3(0, 2.72, -d / 2.0 + 0.035))
 		for side: float in [-1.0, 1.0]:
 			sign.add(wood, Vector3(bw, 0.05, 0.07), Vector3(0, 2.72 + side * 0.28, -d / 2.0 + 0.045))
-			sign.add(wood, Vector3(0.05, 0.61, 0.07), Vector3(side * (bw / 2.0 - 0.025), 2.72, -d / 2.0 + 0.045))
+			sign.add(wood, Vector3(0.05, 0.51, 0.07), Vector3(side * (bw / 2.0 - 0.025), 2.72, -d / 2.0 + 0.045))
 		sign.build(_room, "SignBoard")
 	_name_sign = Mats.label(_room, "", 0.0032, L.sign_text, Vector3(0, 2.8, -d / 2.0 + 0.065), 128)
 	_name_sign.font = Book.spine_font("edge_wrap")
@@ -512,7 +512,7 @@ func _title_board(parent: Node3D, text: String, base: Vector3, width: float) -> 
 	b.add(_look.sign, Vector3(width - 0.04, h - 0.04, 0.03), base + Vector3(0, h / 2.0, 0))
 	for side: float in [-1.0, 1.0]:
 		b.add(_wood(), Vector3(width, 0.025, 0.045), base + Vector3(0, h / 2.0 + side * (h / 2.0 - 0.0125), 0.004))
-		b.add(_wood(), Vector3(0.025, h, 0.045), base + Vector3(side * (width / 2.0 - 0.0125), h / 2.0, 0.004))
+		b.add(_wood(), Vector3(0.025, h - 0.05, 0.045), base + Vector3(side * (width / 2.0 - 0.0125), h / 2.0, 0.004))
 	b.build(parent, "TitleBoard")
 	var l := Mats.label(parent, text, 0.0011, _look.title_text, base + Vector3(0, h / 2.0, 0.018), 96)
 	l.font = Book.spine_font("edge_wrap")
@@ -570,7 +570,7 @@ func _build_wall() -> void:
 			# The foot of the book against the ledge's lip, the top against the wall.
 			var centre := Vector3(x, ly + Book.HEIGHT / 2.0 * cos(LEAN) + 0.002, z + 0.085 - Book.HEIGHT / 2.0 * sin(LEAN))
 			slots.append(Transform3D(lean, centre))
-	_make_shelf("POPULAR", slots, self, Vector3(-0.3, 0.3, z + 0.312), Vector2(0.44, 0.1), Vector3(0.0, 0.3, z + 0.32), "bestsellers")
+	_make_shelf("POPULAR", slots, _room, Vector3(-0.3, 0.3, z + 0.312), Vector2(0.44, 0.1), Vector3(0.0, 0.3, z + 0.32), "bestsellers")
 	(shelves.POPULAR.status as Label3D).horizontal_alignment = HORIZONTAL_ALIGNMENT_LEFT
 	(shelves.POPULAR.status as Label3D).modulate = Color(1.0, 0.93, 0.8)
 	(shelves.POPULAR.status as Label3D).outline_size = 0
@@ -763,7 +763,7 @@ func _build_counter() -> void:
 	frame.add(_look.accent, Vector3(1.26, 0.3, 0.04), Vector3(0, 0, -0.02))
 	for side: float in [-1.0, 1.0]:
 		frame.add(_wood(), Vector3(1.3, 0.03, 0.05), Vector3(0, side * 0.165, -0.015))
-		frame.add(_wood(), Vector3(0.03, 0.36, 0.05), Vector3(side * 0.65, 0, -0.015))
+		frame.add(_wood(), Vector3(0.03, 0.3, 0.05), Vector3(side * 0.665, 0, -0.015))
 	frame.build(sign, "Sign")
 	var t := Mats.label(sign, "CHECKOUT", 0.0011, _look.sign_text, Vector3(0, 0.04, 0.002), 96)
 	t.font = Book.spine_font("edge_wrap")

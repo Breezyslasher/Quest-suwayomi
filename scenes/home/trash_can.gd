@@ -3,9 +3,13 @@ extends Node3D
 ## A metal bin with a lid. Lift the lid off (grip it, or point and press),
 ## throw or drop books in, and put the lid back on: the books inside leave
 ## your library. Take a book back out before the lid goes on and it stays.
+## Throw the lid hard and it flies flat, spinning, glances off the walls and
+## comes back to your hand.
 
 ## The lid went back on with these books inside.
 signal closed_on(books: Array)
+## A thrown lid came back to this hand.
+signal caught(hand: Node3D)
 
 const MODEL := "metal_trash_can"
 const SCALE := 0.75
@@ -14,6 +18,15 @@ const RIM := 0.906
 const INSIDE := 0.26
 ## How near its seat a lid let go of goes back on.
 const SNAP := 0.2
+## Let go of moving faster than this (m/s) and the lid is thrown.
+const THROW_SPEED := 1.6
+## In flight: its speed, how many walls it glances off, and how long it goes
+## out before it turns for home.
+const FLY_MIN := 6.0
+const FLY_MAX := 11.0
+const BOUNCES := 3
+const OUT_TIME := 1.2
+const RADIUS := 0.28 * SCALE
 
 var lid: RigidBody3D
 var lid_on := true
@@ -25,6 +38,19 @@ var _label: Label3D
 var _say_until := 0
 var _tick := 0.0
 var _move: Tween
+## A grabbed lid flies to the hand (like a book): 0 where it was, 1 in hand.
+var _fly := 1.0
+var _fly_from := Transform3D()
+## How fast the hand holding the lid moves (for a throw).
+var _hand_vel := Vector3.ZERO
+var _hand_last := Vector3.ZERO
+## Thrown: flying (not falling) until it's caught.
+var flying := false
+var bounces := 0
+var _thrower: Node3D
+var _vel := Vector3.ZERO
+var _flight := 0.0
+var _spin := 0.0
 
 
 func _ready() -> void:
@@ -93,9 +119,16 @@ func grab_lid(hand: Node3D) -> void:
 	if _move != null:
 		_move.kill()
 	_holder = hand
+	flying = false
 	lid.freeze = true
 	lid_on = false
-	_grip = hand.global_transform.affine_inverse() * lid.global_transform
+	_hand_last = hand.global_position
+	_hand_vel = Vector3.ZERO
+	# Held by its handle: the lid hangs just under the hand, flat, a little
+	# out in front, however far away it was grabbed from.
+	_grip = Transform3D(Basis.IDENTITY, Vector3(0, -0.07, -0.06))
+	_fly_from = lid.global_transform
+	_fly = 0.0
 
 
 func holding_lid() -> bool:
@@ -109,9 +142,12 @@ func release_lid() -> void:
 	var at := lid.global_position
 	if _holder != null and is_instance_valid(_holder):
 		at = (_holder.global_transform * _grip).origin
+	var hand := _holder
 	_holder = null
 	if at.distance_to(seat().origin) < SNAP:
 		put_on()
+	elif _hand_vel.length() > THROW_SPEED and is_instance_valid(hand):
+		throw(hand, _hand_vel)
 	else:
 		lid.freeze = false
 		lid.sleeping = false
@@ -120,10 +156,87 @@ func release_lid() -> void:
 		lid.angular_velocity = lid.angular_velocity.limit_length(8.0)
 
 
+## Send the lid flying from this hand, the way the hand was moving.
+func throw(hand: Node3D, vel: Vector3) -> void:
+	_holder = null
+	_thrower = hand
+	flying = true
+	bounces = 0
+	_flight = 0.0
+	lid.freeze = true
+	lid_on = false
+	_vel = vel.normalized() * clampf(vel.length() * 3.0, FLY_MIN, FLY_MAX)
+
+
+func _physics_process(delta: float) -> void:
+	if not flying:
+		return
+	_flight += delta
+	var p := lid.global_position
+	var home := _thrower != null and is_instance_valid(_thrower) and _thrower.is_inside_tree()
+	var going_back := bounces >= BOUNCES or _flight > OUT_TIME
+	if going_back and home:
+		var to := _thrower.global_position - p
+		if to.length() < 0.3 or _flight > 6.0:
+			_catch()
+			return
+		# Curving round to the hand, faster as it closes in.
+		var speed := maxf(_vel.length(), FLY_MIN)
+		_vel = _vel.lerp(to.normalized() * speed, minf(1.0, delta * (4.0 + 6.0 / maxf(to.length(), 0.5))))
+	elif going_back or _flight > 6.0:
+		_drop()
+		return
+	var step := _vel * delta
+	var hit := {}
+	# Near the hand, or after glancing about too long (boxed in), it comes
+	# straight home through whatever is in the way.
+	var near_home := going_back and home and (_thrower.global_position.distance_to(p) < 0.9 or bounces > BOUNCES + 5)
+	if not near_home:
+		var q := PhysicsRayQueryParameters3D.create(p, p + step + step.normalized() * RADIUS, 1, _ignore())
+		hit = get_world_3d().direct_space_state.intersect_ray(q)
+	if not hit.is_empty():
+		var n: Vector3 = hit.normal
+		_vel = _vel.bounce(n)
+		p = (hit.position as Vector3) + n * (RADIUS + 0.01)
+		bounces += 1
+	else:
+		p += step
+	# Flat and spinning, tipped a little into its line of flight.
+	_spin += delta * 22.0
+	var tilt := Basis(Vector3.UP.cross(_vel.normalized()).normalized(), 0.25) if absf(_vel.normalized().y) < 0.95 else Basis.IDENTITY
+	lid.global_transform = Transform3D(tilt * Basis(Vector3.UP, _spin), p)
+
+
+## The lid itself and its own can don't stop it.
+func _ignore() -> Array[RID]:
+	var out: Array[RID] = [lid.get_rid()]
+	for b: Node in find_children("*", "CollisionObject3D", true, false):
+		out.append((b as CollisionObject3D).get_rid())
+	return out
+
+
+func _catch() -> void:
+	flying = false
+	_holder = _thrower
+	_hand_last = _thrower.global_position
+	_hand_vel = Vector3.ZERO
+	_fly_from = lid.global_transform
+	_fly = 0.5
+	caught.emit(_thrower)
+
+
+## Nobody to come back to: it falls where it is.
+func _drop() -> void:
+	flying = false
+	lid.freeze = false
+	lid.sleeping = false
+	lid.linear_velocity = _vel.limit_length(2.0)
+
+
 ## Point and press: lift the lid off and set it down beside the can, or put
 ## it back on.
 func toggle_lid() -> void:
-	if busy or _holder != null:
+	if busy or _holder != null or flying:
 		return
 	if lid_on:
 		take_off()
@@ -182,7 +295,17 @@ func _process(delta: float) -> void:
 		if not is_instance_valid(_holder):
 			release_lid()
 		else:
-			lid.global_transform = _holder.global_transform * _grip
+			var hp := _holder.global_position
+			if delta > 0.0:
+				_hand_vel = _hand_vel.lerp((hp - _hand_last) / delta, 0.5)
+			_hand_last = hp
+			var to := _holder.global_transform * _grip
+			if _fly < 1.0:
+				_fly = minf(1.0, _fly + delta / 0.18)
+				var t := 1.0 - pow(1.0 - _fly, 3.0)
+				lid.global_transform = _fly_from.interpolate_with(to, t)
+			else:
+				lid.global_transform = to
 	if lid.global_position.y < global_position.y - 3.0:
 		# Fell somewhere it can't be reached: back on the can.
 		lid.freeze = true

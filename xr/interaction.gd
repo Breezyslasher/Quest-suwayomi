@@ -136,6 +136,8 @@ func _update_hand(h: HandInput, delta: float) -> void:
 			if not can.busy and not can.holding_lid():
 				can.grab_lid(h.hold)
 				st.lid = can
+				if not can.caught.is_connected(_on_lid_caught):
+					can.caught.connect(_on_lid_caught.bind(can))
 				h.pulse(0.3, 0.04)
 		elif h.pressed("grip") and near != null:
 			_take(h, near, true)
@@ -187,6 +189,19 @@ func _update_hand(h: HandInput, delta: float) -> void:
 			st.stick_latched = false
 		if absf(s.y) > 0.25:
 			held.adjust_scale(s.y * delta * 0.9 if not h.desktop else s.y * 0.08)
+
+
+## A thrown lid came back: the hand it came to has it again (let go of grip
+## again to drop it or throw it once more).
+func _on_lid_caught(hand: Node3D, can: TrashCan) -> void:
+	for o: HandInput in hands:
+		if o.hold == hand:
+			var st: Dictionary = _state[o.side]
+			if st.get("held") != null:
+				can.release_lid()
+				return
+			st.lid = can
+			o.pulse(0.5, 0.06)
 
 
 func _other_hand(h: HandInput) -> HandInput:

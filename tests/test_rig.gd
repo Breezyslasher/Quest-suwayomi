@@ -455,13 +455,25 @@ func _test_bin() -> void:
 	# Lift the lid off and set it down away from the bin.
 	var hand := Node3D.new()
 	home.add_child(hand)
-	hand.global_position = can.lid.global_position + Vector3(0, 0.05, 0)
+	hand.global_position = can.lid.global_position + Vector3(0, 0.6, 0.8)  # pointing from a step away
 	can.grab_lid(hand)
 	for i in 20:
 		hand.global_position += Vector3(0.04, 0.0, 0.0)
 		await get_tree().process_frame
 	for i in 5:
 		await get_tree().physics_frame
+	await get_tree().create_timer(0.3).timeout
+	check(can.lid.global_position.distance_to(hand.global_position) < 0.15, "the lid comes to the hand (%.2f m off)" % can.lid.global_position.distance_to(hand.global_position))
+	# Thrown hard, it flies, glances off a wall and comes back to the hand.
+	var got: Array = []
+	can.caught.connect(func(hd: Node3D) -> void: got.append(hd), CONNECT_ONE_SHOT)
+	can.throw(hand, Vector3(-4.0, 0.0, -1.0))
+	var t0 := Time.get_ticks_msec()
+	while got.is_empty() and Time.get_ticks_msec() - t0 < 5000:
+		await get_tree().physics_frame
+	check(got == [hand] and can.bounces >= 1, "a thrown lid glances off the walls (%d) and comes back to the hand" % can.bounces)
+	await get_tree().create_timer(0.2).timeout
+	check(can.holding_lid() and can.lid.global_position.distance_to(hand.global_position) < 0.15, "and is held again")
 	can.release_lid()
 	check(not can.lid_on and not can.lid.freeze, "let go away from the bin, the lid drops")
 	for i in 90:

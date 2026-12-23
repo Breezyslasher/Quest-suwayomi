@@ -917,8 +917,10 @@ func _city(lp: Lowpoly, glow: Lowpoly) -> void:
 				lp.box(Vector3(c.x, top + 0.1, c.z), Vector3(fw, 0.2, fd), roof)
 				# A parapet, and a plant room, air handlers, a water tank or a mast.
 				for e: float in [-1.0, 1.0]:
-					lp.box(Vector3(c.x, top + 0.6, c.z + e * (fd / 2.0 - 0.15)), Vector3(fw, 1.0, 0.3), roof.lightened(0.05))
-					lp.box(Vector3(c.x + e * (fw / 2.0 - 0.15), top + 0.6, c.z), Vector3(0.3, 1.0, fd), roof.lightened(0.05))
+					# (On the roof slab and just inside its edge, the side ones
+					# between the end ones: no two faces in one plane.)
+					lp.box(Vector3(c.x, top + 0.7, c.z + e * (fd / 2.0 - 0.17)), Vector3(fw - 0.04, 1.0, 0.3), roof.lightened(0.05))
+					lp.box(Vector3(c.x + e * (fw / 2.0 - 0.17), top + 0.7, c.z), Vector3(0.3, 1.0, fd - 0.04 - 0.6), roof.lightened(0.05))
 				lp.box(Vector3(c.x + fw * 0.15, top + 1.2, c.z), Vector3(fw * 0.35, 2.2, fd * 0.3), roof.lightened(0.1))
 				if dist < 260.0:
 					var kit := Color(0.62, 0.63, 0.65).lerp(haze, clampf(dist / 700.0, 0.0, 0.75))

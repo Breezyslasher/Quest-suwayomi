@@ -60,9 +60,12 @@ func _ready() -> void:
 	_handle_mat.metallic = 0.8
 	_handle_mat.roughness = 0.35
 	var s := Slabs.new()
-	# The frame lining the opening, flush with both faces of the wall.
-	s.add(frame_mat, Vector3(FRAME, h, WALL + 0.02), Vector3(-w / 2.0 + FRAME / 2.0, h / 2.0, -WALL / 2.0))
-	s.add(frame_mat, Vector3(FRAME, h, WALL + 0.02), Vector3(w / 2.0 - FRAME / 2.0, h / 2.0, -WALL / 2.0))
+	# The frame lining the opening, flush with both faces of the wall. Each
+	# piece stops where the next begins (pieces overlapping in one plane
+	# flicker).
+	var foot := 0.02 if walkable() else 0.04  # the sill's top
+	for side: float in [-1.0, 1.0]:
+		s.add(frame_mat, Vector3(FRAME, h - FRAME - foot, WALL + 0.02), Vector3(side * (w / 2.0 - FRAME / 2.0), (h - FRAME + foot) / 2.0, -WALL / 2.0))
 	s.add(frame_mat, Vector3(w, FRAME, WALL + 0.02), Vector3(0, h - FRAME / 2.0, -WALL / 2.0))
 	if walkable():
 		s.add(frame_mat, Vector3(w, 0.02, WALL + 0.02), Vector3(0, 0.01, -WALL / 2.0))
@@ -70,8 +73,9 @@ func _ready() -> void:
 		# A sill that sticks out into the room.
 		s.add(frame_mat, Vector3(w + 0.12, 0.04, WALL + 0.1), Vector3(0, 0.02, -WALL / 2.0 + 0.04))
 	# Architrave round the room side.
-	s.add(frame_mat, Vector3(0.07, h + 0.07, 0.02), Vector3(-w / 2.0 - 0.035, (h + 0.07) / 2.0, 0.01))
-	s.add(frame_mat, Vector3(0.07, h + 0.07, 0.02), Vector3(w / 2.0 + 0.035, (h + 0.07) / 2.0, 0.01))
+	var a0 := 0.0 if walkable() else 0.04
+	for side: float in [-1.0, 1.0]:
+		s.add(frame_mat, Vector3(0.07, h - a0, 0.02), Vector3(side * (w / 2.0 + 0.035), (h + a0) / 2.0, 0.01))
 	s.add(frame_mat, Vector3(w + 0.14, 0.07, 0.02), Vector3(0, h + 0.035, 0.01))
 	var iw := w - FRAME * 2.0
 	var ih := h - FRAME * (1.0 if walkable() else 2.0)
@@ -128,8 +132,8 @@ func _pivot(at: Vector3) -> Node3D:
 func _sash(parent: Node3D, size: Vector2, centre: Vector3, thin: bool) -> void:
 	var r := 0.04 if thin else 0.05
 	var s := Slabs.new()
-	s.add(frame_mat, Vector3(r, size.y, 0.04), centre + Vector3(-size.x / 2.0 + r / 2.0, 0, 0))
-	s.add(frame_mat, Vector3(r, size.y, 0.04), centre + Vector3(size.x / 2.0 - r / 2.0, 0, 0))
+	s.add(frame_mat, Vector3(r, size.y - 2.0 * r, 0.04), centre + Vector3(-size.x / 2.0 + r / 2.0, 0, 0))
+	s.add(frame_mat, Vector3(r, size.y - 2.0 * r, 0.04), centre + Vector3(size.x / 2.0 - r / 2.0, 0, 0))
 	s.add(frame_mat, Vector3(size.x, r, 0.04), centre + Vector3(0, size.y / 2.0 - r / 2.0, 0))
 	s.add(frame_mat, Vector3(size.x, r, 0.04), centre + Vector3(0, -size.y / 2.0 + r / 2.0, 0))
 	s.build(parent, "Sash")
