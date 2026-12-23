@@ -253,6 +253,27 @@ def fire(seconds):
     return limit(buf)
 
 
+def hum(seconds):
+    """Fluorescent lights: a mains buzz (120 Hz and its harmonics, a little
+    unsteady), a thin whine above it, and the odd tick of a failing tube."""
+    n = int(seconds * SR)
+    t = np.arange(n) / SR
+    # Whole cycles of every component over the loop, so it wraps cleanly.
+    f0 = round(120.0 * seconds) / seconds
+    wob = 1.0 + 0.002 * np.sin(2 * np.pi * t * (3 / seconds))
+    x = tone(np.full(n, f0) * wob, amps=(1.0, 0.55, 0.42, 0.3, 0.22, 0.16, 0.1, 0.07))
+    buzz = shaped_noise(n, 2000, 6000) * 0.05
+    x = x * (0.85 + 0.15 * slow_env(n, seconds)) + buzz
+    whine = tone(np.full(n, round(15600.0 * seconds) / seconds)) * 0.015
+    x += whine
+    for k in range(int(seconds / 3)):
+        at = int(rng.uniform(0, n))
+        m = int(SR * rng.uniform(0.02, 0.09))
+        tick = shaped_noise(m, 300, 5000) * hann(m) * rng.uniform(0.3, 0.8)
+        add_wrapped(x, tick, at)
+    return limit(x, 0.999)
+
+
 def main():
     if len(sys.argv) > 1 and sys.argv[1] in ("-h", "--help"):
         print(__doc__)
@@ -266,6 +287,7 @@ def main():
     write("city", city(60))
     write("street", street(60))
     write("fire", fire(30))
+    write("hum", hum(24))
 
 
 if __name__ == "__main__":

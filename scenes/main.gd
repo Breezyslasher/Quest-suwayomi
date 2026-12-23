@@ -54,6 +54,7 @@ func _ready() -> void:
 
 	Settings.changed.connect(home.apply_settings)
 	Seat.on_sit = func(seat: Seat) -> void: player.sit(seat)
+	home.noclip.connect(func(to: Transform3D) -> void: player.place_at(to))
 	Library.loading_started.connect(func() -> void:
 		_show_board("Stocking the shelves...", "Fetching your library from %s" % Api.base_url())
 		wrist.set_status("Loading..."))

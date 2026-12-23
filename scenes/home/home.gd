@@ -5,6 +5,10 @@ extends Node3D
 ## reading chair. Origin at floor centre; the player starts near the front
 ## facing -Z.
 
+## You slipped through to somewhere else in the room (the back rooms'
+## no-clipping): put the player here.
+signal noclip(to: Transform3D)
+
 const WALL_H := 3.0
 const MIN_SIZE := 6.5
 ## Doorways between rooms upstairs: tall enough to walk through standing up.
@@ -61,6 +65,7 @@ var _built_upstairs := {}
 var _static: Node3D
 ## The bin: books put in it and the lid put back on leave the library.
 var bin: TrashCan
+var backrooms: Backrooms
 var remove_on_server: Callable = Api.remove_from_library
 ## Bumped on every build, so a slower earlier build stops adding books.
 var _generation := 0
@@ -130,6 +135,7 @@ func build(shelves: Array) -> void:
 	_building_upper = false
 	_on_floor = -1
 	_fireplace = null
+	backrooms = null
 	_lamp = null
 	_fire_spots.clear()
 	_shelves = shelves
@@ -186,8 +192,17 @@ func build(shelves: Array) -> void:
 	# (The family house gives up a little more of its left wall to the stove.)
 	var lost := 8.2 + (1.35 if theme_name == "suburban" else 0.0)
 	size = maxf(MIN_SIZE, ceilf((total + lost) / 3.0))
-	_build_shell()
-	_build_furniture()
+	if theme_name == "backrooms":
+		backrooms = Backrooms.new()
+		backrooms.name = "Backrooms"
+		_static.add_child(backrooms)
+		backrooms.build(self, size)
+		_lamp = OmniLight3D.new()
+		_lamp.visible = false
+		_static.add_child(_lamp)
+	else:
+		_build_shell()
+		_build_furniture()
 	_place_bin()
 	_place_cases(pieces)
 	# Where they stand depends on the room's size, just settled above (their
@@ -669,6 +684,16 @@ func _upstairs_spots() -> Array:
 				"pos": Vector3(-h / 2.0, u, -h + off), "yaw": 0.0},
 			{"name": theme_name + "_right", "label": labels[2], "cols": _cols_for(hm - 0.6),
 				"pos": Vector3(h / 2.0, u, -h + off), "yaw": 0.0},
+		]
+	if theme_name == "backrooms":
+		# Level 1: its back wall and the two side walls.
+		return [
+			{"name": "backrooms_back", "label": "Level 1", "cols": _cols_for(hm * 2.0 - 2.4),
+				"pos": Vector3(0, u, -h + off), "yaw": 0.0},
+			{"name": "backrooms_left", "label": "Storage", "cols": _cols_for(hm * 2.0 - 3.2),
+				"pos": Vector3(-h + off, u, -h + 0.5 + Bookcase.width_for(_cols_for(hm * 2.0 - 3.2)) / 2.0), "yaw": PI / 2.0},
+			{"name": "backrooms_right", "label": "Lost and found", "cols": _cols_for(hm * 2.0 - 3.2),
+				"pos": Vector3(h - off, u, -h + 0.5 + Bookcase.width_for(_cols_for(hm * 2.0 - 3.2)) / 2.0), "yaw": -PI / 2.0},
 		]
 	if theme_name != "treehouse":
 		return []
@@ -1417,6 +1442,9 @@ func _throw_out(book: Book) -> void:
 func _build_outdoors() -> void:
 	if _outdoors != null:
 		_outdoors.queue_free()
+		_outdoors = null
+	if backrooms != null:
+		return  # no outside: it just goes on
 	_outdoors = Outdoors.new()
 	_outdoors.name = "Outdoors"
 	add_child(_outdoors)
@@ -1533,6 +1561,12 @@ func use_environment(env: Environment) -> void:
 
 func apply_lighting(preset: String) -> void:
 	var env := _home_env
+	if backrooms != null:
+		backrooms.apply_lighting(preset, env)
+		if _ambience != null:
+			_ambience.set_light(str(_theme.outside), season_name, preset)
+		return
+	env.fog_enabled = false
 	var sky := "evening"
 	match preset:
 		"day":

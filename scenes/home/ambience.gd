@@ -34,6 +34,8 @@ static func stream(name: String) -> AudioStream:
 ## Which layers play outside, and how loud (dB), for a view (garden, street,
 ## forest, city), season and light (day, evening, lamp = night).
 static func layers(view: String, season: String, light: String) -> Dictionary:
+	if view == "backrooms":
+		return {"hum": -2.0}  # the lights, through the walls
 	var night := light == "lamp"
 	var evening := light == "evening"
 	var out := {}

@@ -9,15 +9,18 @@ extends RefCounted
 ##              with a stone fireplace, and up the ladder a bedroom, a den and a
 ##              landing with a balcony; a deck by the door
 ##   suburban   a family house: sash windows over a street of houses
+##   backrooms  yellow rooms that go on for ever, and a concrete level below
+##              you no-clip down to (see Backrooms)
 ## All but the treehouse have stairs up the front wall to an upper floor: a
 ## landing and two rooms, different in each house (see HomeRoom).
 
-const THEMES := ["study", "penthouse", "treehouse", "suburban"]
+const THEMES := ["study", "penthouse", "treehouse", "suburban", "backrooms"]
 const NAMES := {
 	"study": "Study",
 	"penthouse": "Penthouse",
 	"treehouse": "Treehouse",
 	"suburban": "Suburban house",
+	"backrooms": "The back rooms",
 }
 
 ## Surfaces are [texture, metres per tile, tint, normal strength] or a plain colour.
@@ -78,6 +81,21 @@ const DATA := {
 		"outside": "street",
 		"lights": "cups",
 	},
+	# (Built by Backrooms: these are only its bookcases' finish.)
+	"backrooms": {
+		"floor": Color(0.62, 0.54, 0.3),
+		"wall": Color(0.8, 0.7, 0.36),
+		"ceiling": Color(0.82, 0.79, 0.66),
+		"trim": Color(0.5, 0.42, 0.22),
+		"case": ["white_planks_clean", 1.4, Color(0.86, 0.8, 0.6)],
+		"case_dark": Color(0.55, 0.5, 0.36),
+		"panelling": "none",
+		"crown": false,
+		"beams": false,
+		"rug": ["grey", Color(0.2, 0.2, 0.22)],
+		"outside": "backrooms",
+		"lights": "none",
+	},
 }
 
 
@@ -118,6 +136,8 @@ static func openings(name: String, size: float) -> Array:
 				[1, q, 1.0, 1.0, 1.2, "casement"],
 				[1, 0.0, 0.95, 0.0, 2.25, "door"],
 			]
+		"backrooms":
+			return []
 		"suburban":
 			return [
 				[1, past, 1.0, 0.95, 1.55, "sash"],

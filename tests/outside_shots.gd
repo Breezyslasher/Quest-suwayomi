@@ -65,6 +65,19 @@ func _ready() -> void:
 				"up_probe": [Vector3(h - 0.3, u + 1.9, -1.5), Vector3(0.1, u + 1.0, back - 0.2)],
 				"up_probe2": [Vector3(-h + 0.3, u + 1.9, -1.5), Vector3(-0.1, u + 1.0, back - 0.2)],
 			}
+		if inside and theme == "backrooms":
+			views = {
+				"in_back": [Vector3(0, 1.6, h - 1.6), Vector3(0, 1.3, -h)],
+				"in_left": [Vector3(h - 1.0, 1.6, 0.5), Vector3(-h, 1.3, 0.0)],
+				"in_front": [Vector3(0.5, 1.6, -h + 1.4), Vector3(-0.5, 1.2, h + 4.0)],
+				"glitch": [Vector3(-h + 0.6, 1.6, h - 1.0), Vector3(-h - 1.6, 0.2, h - 1.6)],
+				"chair": [Vector3(-h + 2.0, 1.4, h - 2.2), Vector3(-h + 0.3, 0.5, h - 0.4)],
+				"maze": [Vector3(0, 1.6, h + 1.5), Vector3(4.0, 1.2, h + 14.0)],
+				"l1_back": [Vector3(0, u + 1.6, h - 1.6), Vector3(0, u + 1.3, -h)],
+				"l1_side": [Vector3(h - 0.8, u + 1.7, h - 0.8), Vector3(-h, u + 1.0, -1.0)],
+				"l1_garage": [Vector3(0, u + 1.6, h - 0.5), Vector3(-6.0, u + 1.0, h + 10.0)],
+				"l1_exit": [Vector3(h - 0.5, u + 1.6, h - 0.2), Vector3(h + 1.8, u + 0.2, h - 1.4)],
+			}
 		elif theme == "penthouse":
 			views = {
 				"deck": [Vector3(0.4, 1.6, h + 1.5), Vector3(-2.0, -1.5, h + 12.0)],

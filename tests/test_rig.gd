@@ -1202,7 +1202,7 @@ func _test_upstairs_shelves(home: HomeRoom, n: int) -> void:
 func _test_seats(home: HomeRoom, theme: String) -> void:
 	await get_tree().process_frame  # the room built before this one goes
 	var seats: Array = home.find_children("Seat", "Seat", true, false)
-	var want_seats := {"study": 5, "penthouse": 6, "treehouse": 2, "suburban": 4}
+	var want_seats := {"study": 5, "penthouse": 6, "treehouse": 2, "suburban": 4, "backrooms": 2}
 	check(seats.size() == want_seats[theme], "%s: somewhere to sit (%d seats)" % [theme, seats.size()])
 	var odd := 0
 	for seat: Seat in seats:
@@ -1236,10 +1236,12 @@ func _test_ambience(home: HomeRoom, theme: String) -> void:
 	var names := amb._outside.map(func(p: AudioStreamPlayer) -> String: return str(p.name))
 	var all_loaded := amb._outside.all(func(p: AudioStreamPlayer) -> bool: return p.stream != null and p.playing and (p.stream as AudioStreamOggVorbis).loop)
 	check(all_loaded and names.size() == Ambience.layers(str(RoomTheme.data(theme).outside), home.season_name, Settings.lighting).size(), "%s: each layer loaded, looping and playing (%s)" % [theme, ", ".join(names)])
-	var fires := {"study": 0, "penthouse": 0, "treehouse": 2, "suburban": 1}
+	var fires := {"study": 0, "penthouse": 0, "treehouse": 2, "suburban": 1, "backrooms": 0}
 	check(amb._fires.size() == fires[theme] and amb._fires.all(func(p: AudioStreamPlayer3D) -> bool: return p.playing), "%s: a fire crackling wherever one burns (%d)" % [theme, amb._fires.size()])
 	# Windows open: the outside comes in, louder and clearer.
 	var shut_db := amb._outside[0].volume_db
+	if home.windows.is_empty():
+		return  # (the back rooms: no windows, only the hum)
 	for w: RoomWindow in home.windows:
 		if not w.is_open:
 			w.press()
@@ -1262,9 +1264,68 @@ func _test_ambience(home: HomeRoom, theme: String) -> void:
 	await get_tree().process_frame
 
 
+## The back rooms: walled in (as far as the maze goes), and two ways down to
+## Level 1 and two back: the floor that glitches and the clipping chair.
+func _test_backrooms(home: HomeRoom, n: int) -> void:
+	var br := home.backrooms
+	check(br != null and home._outdoors == null, "backrooms (%d series): built, with no outside" % n)
+	var space := home.get_world_3d().direct_space_state
+	var h := home.size / 2.0
+	var stopped := 0
+	for d: Vector3 in [Vector3(0, 0, -1), Vector3(-1, 0, -0.3), Vector3(1, 0, -0.3)]:
+		var hit := space.intersect_ray(PhysicsRayQueryParameters3D.create(home.global_position + Vector3(0, 1.0, 0), home.global_position + Vector3(0, 1.0, 0) + d.normalized() * (h + 1.0), 1))
+		if not hit.is_empty():
+			stopped += 1
+	var down := space.intersect_ray(PhysicsRayQueryParameters3D.create(home.global_position + Vector3(0, HomeRoom.UPPER_Y + 1.0, 1.0), home.global_position + Vector3(0, HomeRoom.UPPER_Y - 0.5, 1.0), 1))
+	check(stopped == 3 and not down.is_empty() and absf((down.position as Vector3).y - home.global_position.y - HomeRoom.UPPER_Y) < 0.02, "backrooms: solid walls behind the bookcases, and a floor on Level 1")
+	var up := 0
+	for bc: Bookcase in home.cases:
+		if bc.global_position.y > 2.5:
+			up += 1
+	check(up == 3, "backrooms: three bookcases on Level 1 (%d)" % up)
+	if n != 10:
+		return
+	var cam := Camera3D.new()
+	home.add_child(cam)
+	cam.current = true
+	var went: Array = []
+	home.noclip.connect(func(t: Transform3D) -> void: went.append(t))
+	var at := func(p: Vector3) -> void:
+		cam.global_position = home.global_position + p
+	# Step onto the glitch: down to Level 1.
+	at.call(Vector3(0, 1.6, h - 1.6))
+	await get_tree().process_frame
+	var g0 := br.glitch0.get_center()
+	at.call(Vector3(g0.x, 1.6, g0.y))
+	await get_tree().create_timer(0.7).timeout
+	check(went.size() == 1 and absf((went[0] as Transform3D).origin.y - home.global_position.y - HomeRoom.UPPER_Y) < 0.01, "backrooms: step on the glitching floor and you no-clip down to Level 1")
+	# Arrive there; its puddle brings you back.
+	at.call((went[0] as Transform3D).origin - home.global_position + Vector3(0, 1.6, 0))
+	await get_tree().create_timer(1.0).timeout
+	check(went.size() == 1 and br.level == 1, "backrooms: and you're on Level 1 (not sent straight back)")
+	var g1 := br.glitch1.get_center()
+	at.call(Vector3(g1.x, HomeRoom.UPPER_Y + 1.6, g1.y))
+	await get_tree().create_timer(0.7).timeout
+	check(went.size() == 2 and (went[1] as Transform3D).origin.distance_to(home.global_transform * home.start_transform().origin) < 0.01, "backrooms: the glitching puddle on Level 1 sends you back")
+	# Sit in the clipping chair: through to Level 1 after a moment.
+	at.call(Vector3(0, 1.6, h - 1.6))
+	await get_tree().create_timer(1.3).timeout
+	var chair: Node3D = br.get_node("ClippingChair0")
+	var seat: Seat = chair.get_node("Seat")
+	# Sat down then up again and walked off: nothing.
+	seat.press()
+	await get_tree().create_timer(Backrooms.SIT_SECONDS + 0.4).timeout
+	check(went.size() == 2, "backrooms: getting up out of the chair straight away keeps you here")
+	cam.global_transform = seat.sit_transform().translated(Vector3(0, Player.SEATED_EYE, 0))
+	seat.press()
+	await get_tree().create_timer(Backrooms.SIT_SECONDS + 0.8).timeout
+	check(went.size() == 3 and absf((went[2] as Transform3D).origin.y - home.global_position.y - HomeRoom.UPPER_Y) < 0.01, "backrooms: sit in the chair stuck in the corner and you slip through to Level 1")
+	cam.queue_free()
+
+
 func _test_rooms() -> void:
 	var saved := [Settings.room_theme, Settings.season]
-	var want := {"study": 6, "penthouse": 3, "treehouse": 8, "suburban": 6}
+	var want := {"study": 6, "penthouse": 3, "treehouse": 8, "suburban": 6, "backrooms": 0}
 	for theme: String in RoomTheme.THEMES:
 		for n in [10, 400]:
 			Settings.room_theme = theme
@@ -1317,6 +1378,10 @@ func _test_rooms() -> void:
 				await _test_seats(home, theme)
 			if n == 10:
 				await _test_ambience(home, theme)
+			if theme == "backrooms":
+				await _test_backrooms(home, n)
+				home.queue_free()
+				continue
 			if theme == "treehouse":
 				await _test_treehouse(home, n)
 			elif home.has_stairs() and n == 10:
