@@ -19,7 +19,7 @@ const INSIDE := 0.26
 ## How near its seat a lid let go of goes back on.
 const SNAP := 0.2
 ## Let go of moving faster than this (m/s) and the lid is thrown.
-const THROW_SPEED := 1.6
+const THROW_SPEED := 2.5
 ## In flight: its speed, how many walls it glances off, and how long it goes
 ## out before it turns for home.
 const FLY_MIN := 6.0
@@ -144,9 +144,9 @@ func release_lid() -> void:
 		at = (_holder.global_transform * _grip).origin
 	var hand := _holder
 	_holder = null
-	if at.distance_to(seat().origin) < SNAP:
+	if over_can(at):
 		put_on()
-	elif _hand_vel.length() > THROW_SPEED and is_instance_valid(hand):
+	elif _hand_vel.length() > THROW_SPEED and _hand_vel.normalized().y > -0.6 and is_instance_valid(hand):
 		throw(hand, _hand_vel)
 	else:
 		lid.freeze = false
@@ -154,6 +154,14 @@ func release_lid() -> void:
 		# Tossed, not hurled across the room.
 		lid.linear_velocity = lid.linear_velocity.limit_length(3.0)
 		lid.angular_velocity = lid.angular_velocity.limit_length(8.0)
+
+
+## Is this point over the can, near enough that a lid let go there goes on?
+## (Anywhere above its mouth, up to about an arm's drop.)
+func over_can(at: Vector3) -> bool:
+	var sp := seat().origin
+	var up := at.y - sp.y
+	return Vector2(at.x - sp.x, at.z - sp.z).length() < 0.3 and up > -0.15 and up < 0.7
 
 
 ## Send the lid flying from this hand, the way the hand was moving.
@@ -306,6 +314,12 @@ func _process(delta: float) -> void:
 				lid.global_transform = _fly_from.interpolate_with(to, t)
 			else:
 				lid.global_transform = to
+	# A lid dropped (or tossed) that lands on the can goes on properly.
+	if not lid.freeze and not lid_on and _holder == null and not flying and not busy:
+		var sp := seat().origin
+		var lp := lid.global_position
+		if Vector2(lp.x - sp.x, lp.z - sp.z).length() < 0.2 and absf(lp.y - sp.y) < 0.12 and lid.linear_velocity.length() < 1.0:
+			put_on()
 	if lid.global_position.y < global_position.y - 3.0:
 		# Fell somewhere it can't be reached: back on the can.
 		lid.freeze = true

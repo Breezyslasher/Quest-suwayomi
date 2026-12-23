@@ -498,9 +498,17 @@ func _test_bin() -> void:
 	answer.error = "offline"
 	hand.global_position = can.lid.global_position
 	can.grab_lid(hand)
-	hand.global_position = can.seat().origin + Vector3(0.05, 0.06, 0.0)
-	await get_tree().process_frame
+	await get_tree().create_timer(0.3).timeout
+	# Brought down quickly from above the can and let go a hand's height
+	# over it: that's putting it on, not a throw.
+	hand.global_position = can.seat().origin + Vector3(0.05, 0.75, 0.0)
+	for i in 6:
+		await get_tree().process_frame
+	for i in 4:
+		hand.global_position += Vector3(0, -0.06, 0)
+		await get_tree().process_frame
 	can.release_lid()
+	check(not can.flying, "a lid let go over the bin isn't thrown")
 	await get_tree().create_timer(0.7).timeout
 	check(can.lid_on and closed.size() == 1, "let go over the bin, the lid goes back on")
 	check(is_instance_valid(book) and reading.books.has(book) and removed.is_empty(), "if the server says no, the book stays")
