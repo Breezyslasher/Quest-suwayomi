@@ -7,6 +7,9 @@ extends Node3D
 
 const WALL_H := 3.0
 const MIN_SIZE := 6.5
+## Doorways between rooms upstairs: tall enough to walk through standing up.
+const DOOR_W := 1.0
+const DOOR_H := 2.25
 const GAP := 0.25
 ## Bookcases stand this far off the wall, clear of the panelling.
 const WALL_INSET := 0.055
@@ -180,12 +183,16 @@ func build(shelves: Array) -> void:
 	for p in pieces:
 		total += Bookcase.width_for(p.columns) + GAP
 	# Usable wall is about 3 * size - 6 m (left and right lose the front corners).
-	size = maxf(MIN_SIZE, ceilf((total + 8.2) / 3.0))
+	# (The family house gives up a little more of its left wall to the stove.)
+	var lost := 8.2 + (1.35 if theme_name == "suburban" else 0.0)
+	size = maxf(MIN_SIZE, ceilf((total + lost) / 3.0))
 	_build_shell()
 	_build_furniture()
 	_place_bin()
 	_place_cases(pieces)
-	_place_upstairs(spots, up_pieces)
+	# Where they stand depends on the room's size, just settled above (their
+	# names and widths don't), so place them from a fresh list.
+	_place_upstairs(_upstairs_spots(), up_pieces)
 	_build_outdoors()
 	_ambience = Ambience.new()
 	_ambience.name = "Ambience"
@@ -647,7 +654,7 @@ func _upstairs_spots() -> Array:
 		# back wall.
 		var labels: Array = {"study": ["Gallery", "Bedroom", "Writing room"], "penthouse": ["Gallery", "Bedroom", "Lounge"], "suburban": ["Landing", "Office", "TV room"]}[theme_name]
 		return [
-			{"name": theme_name + "_landing", "label": labels[0], "cols": _cols_for(hm - 1.1),
+			{"name": theme_name + "_landing", "label": labels[0], "cols": _cols_for(2.0 * (hm / 2.0 - DOOR_W / 2.0 - 0.07) + 0.1),  # between the door frames
 				"pos": Vector3(0, u, h - LANDING + off), "yaw": 0.0},
 			{"name": theme_name + "_left", "label": labels[1], "cols": _cols_for(hm - 0.6),
 				"pos": Vector3(-h / 2.0, u, -h + off), "yaw": 0.0},
@@ -811,7 +818,7 @@ func _build_upstairs() -> void:
 	# Outside walls, with windows and the door to the balcony.
 	var outside := [
 		[Vector3(0, u, -h), Vector3(0, 0, 1), Basis.IDENTITY, [[0, -q, 1.0, 1.0, 1.1, "casement"]]],
-		[Vector3(0, u, h), Vector3(0, 0, -1), Basis.IDENTITY, [[0, -q, 0.9, 0.0, 2.05, "door"], [0, q, 1.0, 1.0, 1.1, "casement"]]],
+		[Vector3(0, u, h), Vector3(0, 0, -1), Basis.IDENTITY, [[0, -q, 0.9, 0.0, DOOR_H - 0.05, "door"], [0, q, 1.0, 1.0, 1.1, "casement"]]],
 		[Vector3(-h, u, 0), Vector3(1, 0, 0), Basis(Vector3.UP, PI / 2.0), [[0, h - 0.9, 1.0, 1.0, 1.1, "casement"]]],
 		[Vector3(h, u, 0), Vector3(-1, 0, 0), Basis(Vector3.UP, PI / 2.0), [[0, -q, 1.0, 1.0, 1.1, "casement"]]],
 	]
@@ -826,10 +833,10 @@ func _build_upstairs() -> void:
 			var pos := at + along * float(o[1]) + Vector3(0, float(o[3]), 0)
 			windows.append(RoomWindow.make_window(_static, str(o[5]), Vector2(float(o[2]), float(o[4])), pos, atan2(into.x, into.z), trim))
 	# Inside walls with doorways: bedroom behind, landing and den in front.
-	_wall(slabs, wall, s, Vector3(0, u, 0.05), Vector3(0, 0, 1), Basis.IDENTITY, [[0, -q, 0.9, 0.0, 2.05, ""]], UPPER_H)
-	_door_frame(slabs, trim, Vector3(-q, u, 0), Vector3(1, 0, 0), Basis.IDENTITY, 0.9, 2.05)
-	_wall(slabs, wall, h, Vector3(0.05, u, h / 2.0), Vector3(1, 0, 0), Basis(Vector3.UP, PI / 2.0), [[0, 0.0, 0.9, 0.0, 2.05, ""]], UPPER_H)
-	_door_frame(slabs, trim, Vector3(0, u, h / 2.0), Vector3(0, 0, -1), Basis(Vector3.UP, PI / 2.0), 0.9, 2.05)
+	_wall(slabs, wall, s, Vector3(0, u, 0.05), Vector3(0, 0, 1), Basis.IDENTITY, [[0, -q, DOOR_W, 0.0, DOOR_H, ""]], UPPER_H)
+	_door_frame(slabs, trim, Vector3(-q, u, 0), Vector3(1, 0, 0), Basis.IDENTITY, DOOR_W, DOOR_H)
+	_wall(slabs, wall, h, Vector3(0.05, u, h / 2.0), Vector3(1, 0, 0), Basis(Vector3.UP, PI / 2.0), [[0, 0.0, DOOR_W, 0.0, DOOR_H, ""]], UPPER_H)
+	_door_frame(slabs, trim, Vector3(0, u, h / 2.0), Vector3(0, 0, -1), Basis(Vector3.UP, PI / 2.0), DOOR_W, DOOR_H)
 	# A railing either side of the hatch; the side facing the room is open,
 	# where you step onto the ladder.
 	var x1 := hatch.end.x
@@ -1112,9 +1119,9 @@ func _build_house_upstairs() -> void:
 	# The rooms' wall behind the landing, with a door into each; the wall
 	# between the rooms.
 	var back := h - LANDING
-	_wall(slabs, wall, s, Vector3(0, u, back), Vector3(0, 0, 1), Basis.IDENTITY, [[0, -q, 0.9, 0.0, 2.05, ""], [0, q, 0.9, 0.0, 2.05, ""]], UPPER_H)
+	_wall(slabs, wall, s, Vector3(0, u, back), Vector3(0, 0, 1), Basis.IDENTITY, [[0, -q, DOOR_W, 0.0, DOOR_H, ""], [0, q, DOOR_W, 0.0, DOOR_H, ""]], UPPER_H)
 	for x: float in [-q, q]:
-		_door_frame(slabs, trim, Vector3(x, u, back - 0.05), Vector3(1, 0, 0), Basis.IDENTITY, 0.9, 2.05)
+		_door_frame(slabs, trim, Vector3(x, u, back - 0.05), Vector3(1, 0, 0), Basis.IDENTITY, DOOR_W, DOOR_H)
 	var deep := back - 0.1 + h
 	_wall(slabs, wall, deep, Vector3(0.05, u, (back - 0.1 - h) / 2.0), Vector3(1, 0, 0), Basis(Vector3.UP, PI / 2.0), [], UPPER_H)
 	# A railing round the stairwell, open where the stairs arrive.
@@ -1267,10 +1274,14 @@ func _furnish_penthouse_upstairs(rooms: Dictionary, u: float) -> void:
 	Mats.model(_static, "potted_plant_02", Vector3(right.end.x - 0.4, u, right.end.y - 0.4))
 
 
+## A door's frame: jambs and a head lining the opening. They stand a little
+## into it, so their faces never lie on the wall's own cut faces (two
+## surfaces in one place flicker).
 func _door_frame(slabs: Slabs, trim: Material, base: Vector3, along: Vector3, turn: Basis, w: float, ht: float) -> void:
+	const LIP := 0.015
 	for side: float in [-1.0, 1.0]:
-		slabs.add(trim, Vector3(0.07, ht, 0.14), base + along * side * (w / 2.0 + 0.035) + Vector3(0, ht / 2.0, 0), turn)
-	slabs.add(trim, Vector3(w + 0.14, 0.07, 0.14), base + Vector3(0, ht + 0.035, 0), turn)
+		slabs.add(trim, Vector3(0.07, ht, 0.14), base + along * side * (w / 2.0 + 0.035 - LIP) + Vector3(0, ht / 2.0, 0), turn)
+	slabs.add(trim, Vector3(w + 0.14 - 2.0 * LIP, 0.07, 0.14), base + Vector3(0, ht + 0.035 - LIP, 0), turn)
 
 
 ## Only the floor you're on keeps its lights on.
@@ -1319,7 +1330,7 @@ func _furnish_suburban() -> void:
 	var table := Mats.model(_static, "CoffeeTable_01", Vector3(0, 0, 0.45), 0.0, 0.8)
 	# Against the left wall just behind the stairs, its fire facing into
 	# the room.
-	var stove_z := h - STAIR_W - 0.85
+	var stove_z := h - STAIR_W - 1.2 - 0.64  # leaving a way to the foot of the stairs
 	var stove := Mats.model(_static, "scandinavian_masonry_heater", Vector3(-h + 0.72, 0, stove_z), PI / 2.0)
 	_fire_spots.append([Vector3(-h + 1.2, 0.6, stove_z), -16.0])
 	var fire := OmniLight3D.new()
@@ -1428,14 +1439,18 @@ func _place_cases(pieces: Array) -> void:
 		var w := Bookcase.width_for(p.columns)
 		_add_case(p, Vector3(x + w / 2.0, 0, -s / 2.0 + Bookcase.DEPTH / 2.0 + WALL_INSET), 0.0)
 		x += w + GAP
-	var side_len := s - corner - 2.4  # keep the front corners free around the door end
+	# Keep the front corners free around the door end (and, in the family
+	# house, the stove's corner by the stairs).
+	var side_len: Array[float] = [s - corner - 2.4, s - corner - 2.4]
+	if theme_name == "suburban":
+		side_len[0] = s - corner - STAIR_W - 1.2 - 1.28 - 0.25
 	var along: Array[float] = [0.0, 0.0]  # left, right
 	var side := 0
 	for p in rest:
 		var w := Bookcase.width_for(p.columns)
-		if along[side] + w > side_len + 0.01:
+		if along[side] + w > side_len[side] + 0.01:
 			side = 1 - side
-		if along[side] + w > side_len + 0.01:
+		if along[side] + w > side_len[side] + 0.01:
 			push_warning("Room ran out of wall for '%s'" % p.title)
 			continue
 		var z: float = -s / 2.0 + corner + along[side] + w / 2.0

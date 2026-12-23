@@ -1275,6 +1275,24 @@ func _test_rooms() -> void:
 					if wr.intersects(Rect2(Vector2(minf(a.x, b.x), minf(a.z, b.z)), Vector2(absf(a.x - b.x), absf(a.z - b.z)))):
 						clash += 1
 			check(clash == 0, "%s (%d series): no window behind a bookcase" % [theme, n])
+			if home.has_stairs():
+				# Upstairs bookcases stand on their own side of the walls,
+				# whatever size the room settled at.
+				var back := home.size / 2.0 - HomeRoom.LANDING
+				var stray := []
+				for bc: Bookcase in home.cases:
+					if bc.global_position.y < 2.5:
+						continue
+					var p := bc.global_position
+					var half := bc.width() / 2.0 + 0.05
+					var ok := true
+					if p.z > back:
+						ok = p.z - Bookcase.DEPTH / 2.0 > back - 0.001 and absf(p.x) + half < home.size / 4.0 - HomeRoom.DOOR_W / 2.0 - 0.055
+					else:
+						ok = p.z + Bookcase.DEPTH / 2.0 < back - 0.1 and (p.x - half > 0.05 or p.x + half < -0.05)
+					if not ok:
+						stray.append(p)
+				check(stray.is_empty(), "%s (%d series): bookcases upstairs clear of the walls and doors %s" % [theme, n, stray])
 			if n == 10:
 				await _test_seats(home, theme)
 			if n == 10:

@@ -22,6 +22,7 @@ func _ready() -> void:
 		season = args[2]
 	if args.size() > 3:
 		light = args[3]
+	var inside := args.size() > 4 and args[4] == "inside"
 	DirAccess.make_dir_recursive_absolute(out)
 	Settings.use_server("127.0.0.1:4599")
 	Settings.volume_covers = false
@@ -48,7 +49,23 @@ func _ready() -> void:
 			"yard": [Vector3(-2.5, 1.7, h + 6.0), Vector3(-8.0, 0.5, h + 20.0)],
 			"side": [Vector3(h + 4.0, 1.7, h + 4.0), Vector3(h + 20.0, 1.0, -10.0)],
 		}
-		if theme == "penthouse":
+		var u := HomeRoom.UPPER_Y
+		var back := h - HomeRoom.LANDING
+		if inside:
+			views = {
+				"in_back": [Vector3(0, 1.6, h - 1.0), Vector3(0, 1.3, -h)],
+				"in_left": [Vector3(h - 1.0, 1.6, 0.5), Vector3(-h, 1.3, 0.0)],
+				"in_right": [Vector3(-h + 1.2, 1.6, -0.5), Vector3(h, 1.3, 0.5)],
+				"in_front": [Vector3(0.5, 1.6, -h + 1.0), Vector3(-h + 0.5, 1.0, h - 0.5)],
+				"in_stairfoot": [Vector3(-h + 2.4, 1.6, h - 2.8), Vector3(-h, 0.8, h - 0.5)],
+				"up_landing": [Vector3(h - 0.5, u + 1.6, h - 0.5), Vector3(-h, u + 1.2, back)],
+				"up_left": [Vector3(-0.5, u + 1.6, back - 0.3), Vector3(-h, u + 1.0, -h + 0.5)],
+				"up_right": [Vector3(0.5, u + 1.6, back - 0.3), Vector3(h, u + 1.0, -h + 0.5)],
+				"up_door": [Vector3(h / 2.0, u + 1.6, -0.5), Vector3(h / 2.0, u + 1.4, h)],
+				"up_probe": [Vector3(h - 0.3, u + 1.9, -1.5), Vector3(0.1, u + 1.0, back - 0.2)],
+				"up_probe2": [Vector3(-h + 0.3, u + 1.9, -1.5), Vector3(-0.1, u + 1.0, back - 0.2)],
+			}
+		elif theme == "penthouse":
 			views = {
 				"deck": [Vector3(0.4, 1.6, h + 1.5), Vector3(-2.0, -1.5, h + 12.0)],
 				"back": [Vector3(-h + 0.5, 1.6, h + 1.6), Vector3(h, 4.5, h - 2.0)],

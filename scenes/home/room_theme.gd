@@ -116,7 +116,7 @@ static func openings(name: String, size: float) -> Array:
 			return [
 				[1, -q, 1.0, 1.0, 1.2, "casement"],
 				[1, q, 1.0, 1.0, 1.2, "casement"],
-				[1, 0.0, 0.95, 0.0, 2.1, "door"],
+				[1, 0.0, 0.95, 0.0, 2.25, "door"],
 			]
 		"suburban":
 			return [
